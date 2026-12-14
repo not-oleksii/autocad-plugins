@@ -53,6 +53,10 @@
 
 ;;; ---- Files ------------------------------------------------------------------
 
+(defun pa:slash-safe (m)
+  ;; The марка with each / written as _, as its folder and files have it: 1/2П is 1_2П.
+  (vl-string-translate "/" "_" m))
+
 (defun pa:kind-file (kind)
   ;; The word of a kind in the PDF names.
   (cond ((= kind "list") (pa:file "sheet")) ((= kind "spec") (pa:file "spec")) ((pa:file "text"))))
@@ -60,7 +64,7 @@
 (defun pa:file-name (marka r unfilled)
   ;; <марка> лист NN.pdf, <марка> лист NN без заливки.pdf, <марка> специфікація NN.pdf or
   ;; <марка> текстовий документ NN.pdf
-  (strcat marka " " (pa:kind-file (pa:get 'kind r)) " " (pa:pad (pa:get 'sheet r))
+  (strcat (pa:file-safe marka) " " (pa:kind-file (pa:get 'kind r)) " " (pa:pad (pa:get 'sheet r))
           (if unfilled (strcat " " (pa:file "unfilled")) "")
           ".pdf"))
 
@@ -145,6 +149,108 @@
     (setq d (tblnext "LAYER")))
   (reverse out))
 
+;; What a шар заливки should never hold: a лист без заливки is plotted with it off, so all of these
+;; would be missing from it and from загальний друк.
+(setq *pa-not-fills* "TEXT,MTEXT,MULTILEADER,LEADER,DIMENSION,ACAD_TABLE,IMAGE,TOLERANCE")
+
+(defun pa:anchor (e / d)
+  ;; The point that places e: a dimension's text, or else e's first point (a text's insertion point,
+  ;; a leader's first vertex, a table's or picture's corner).
+  (setq d (entget e))
+  (cdr (cond ((and (= (cdr (assoc 0 d)) "DIMENSION") (assoc 11 d)) (assoc 11 d)) ((assoc 10 d)))))
+
+(defun pa:fill-content (records / ss i e p r out)
+  ;; The texts, dimensions, leaders, tables and pictures on the шари заливки inside the листи of
+  ;; records, as ((record ename ...) ...): every one of them would be missing from the лист без
+  ;; заливки.
+  (if (and fills
+           (setq ss (ssget "_X" (list (cons 0 *pa-not-fills*)
+                                      (cons 8 (apply 'strcat (cons (pa:escape (car fills))
+                                                                   (mapcar '(lambda (n) (strcat "," (pa:escape n))) (cdr fills)))))
+                                      '(410 . "Model")))))
+    (repeat (setq i (sslength ss))
+      (setq e (ssname ss (setq i (1- i)))
+            p (pa:anchor e)
+            r (if p (vl-some '(lambda (r / ll ur)
+                                (setq ll (pa:get 'll r) ur (pa:get 'ur r))
+                                (if (and (= (pa:get 'kind r) "list")
+                                         (<= (car ll) (car p) (car ur)) (<= (cadr ll) (cadr p) (cadr ur)))
+                                 r))
+                             records)))
+      (if r
+        (setq out (if (assoc r out)
+                    (subst (append (assoc r out) (list e)) (assoc r out) out)
+                    (cons (list r e) out))))))
+  (pa:log (list "pdfall: on the fill layers" (mapcar '(lambda (x) (list (pa:get 'marka (car x)) (pa:get 'sheet (car x)) (length (cdr x)))) out)))
+  (vl-sort out '(lambda (a b) (if (= (pa:get 'marka (car a)) (pa:get 'marka (car b)))
+                                (< (cond ((pa:get 'sheet (car a))) (0)) (cond ((pa:get 'sheet (car b))) (0)))
+                                (< (pa:get 'marka (car a)) (pa:get 'marka (car b)))))))
+
+(defun pa:text-layer (/ d)
+  ;; *pdfall-text-layer*, made if the drawing hasn't got it, and turned on and thawed.
+  (if (null (tblobjname "LAYER" *pdfall-text-layer*))
+    (entmake (list '(0 . "LAYER") '(100 . "AcDbSymbolTableRecord") '(100 . "AcDbLayerTableRecord")
+                   (cons 2 *pdfall-text-layer*) '(70 . 0) '(62 . 7) '(6 . "Continuous")))
+    (progn
+      (setq d (pa:layer *pdfall-text-layer*))
+      (pa:layer-set *pdfall-text-layer* (abs (cdr (assoc 62 d))) (logand (cdr (assoc 70 d)) (~ 5)))))
+  *pdfall-text-layer*)
+
+(defun pa:move-off-fills (enames / to d ld c lw moved)
+  ;; Moves enames onto *pdfall-text-layer*, each looking as it did: a colour, linetype or lineweight
+  ;; it took from its шар заливки becomes its own. CHPROP, unlike entmod, keeps a dimension tied to
+  ;; what it measures. Returns how many were moved; one on a locked layer stays where it is.
+  (setq to (pa:text-layer) moved 0)
+  (foreach e enames
+    (setq d (entget e)
+          ld (pa:layer (cdr (assoc 8 d)))
+          c (cdr (assoc 420 ld))
+          lw (cdr (assoc 370 ld)))
+    (command "_.CHPROP" e "")
+    (if (member (cdr (assoc 62 d)) '(nil 256))
+      (if c
+        (command "_C" "_T" (strcat (itoa (lsh c -16)) "," (itoa (logand (lsh c -8) 255)) "," (itoa (logand c 255))))
+        (command "_C" (itoa (abs (cdr (assoc 62 ld)))))))
+    (if (and (null (assoc 6 d)) (/= (strcase (cdr (assoc 6 ld))) "CONTINUOUS"))
+      (command "_LT" (cdr (assoc 6 ld))))
+    (if (and (member (cdr (assoc 370 d)) '(nil -1)) lw (>= lw 0))
+      (command "_LW" (rtos (/ lw 100.0) 2 2)))
+    (command "_LA" to "")
+    (if (= (strcase (cdr (assoc 8 (entget e)))) (strcase to))
+      (setq moved (1+ moved))
+      (pa:log (list "pdfall: could not move" (cdr (assoc 0 d)) "off" (cdr (assoc 2 ld))))))
+  moved)
+
+(defun pa:layer-list (names)
+  ;; Layer names as they read in a message: Цвет, Колір.
+  (vl-string-right-trim ", " (apply 'strcat (mapcar '(lambda (n) (strcat n ", ")) names))))
+
+(defun pa:ask-fill-content (records / found all n move keep stop ans)
+  ;; Lists what the шари заливки hold besides fills in the листи of records and asks what to do:
+  ;; move it onto *pdfall-text-layer* (the drawing changes and is saved), plot as it is, or stop.
+  (if (setq found (pa:fill-content records))
+    (progn
+      (princ (strcat "\n\n" (pa:msg "pdfall.fill-content" (list "layers" (pa:layer-list fills)))))
+      (foreach x found
+        (princ (strcat "\n  " (pa:msg "pdfall.fill-content-line"
+                                      (list "marka" (pa:get 'marka (car x)) "n" (length (cdr x))
+                                            "where" (pa:where (car x)))))))
+      (setq move (pa:msg "pdfall.move" nil) keep (pa:msg "pdfall.keep" nil) stop (pa:msg "pdfall.stop" nil))
+      (initget (strcat move " " keep " " stop))
+      (setq ans (getkword (strcat "\n" (pa:msg "pdfall.fill-ask" (list "layer" *pdfall-text-layer* "move" move
+                                                                      "keep" keep "stop" stop)))))
+      (pa:log (list "pdfall: fill-content answer" ans))
+      (cond
+        ((or (null ans) (= ans move))
+         (setq all (apply 'append (mapcar 'cdr found))
+               n (pa:move-off-fills all))
+         (princ (strcat "\n" (pa:msg "pdfall.fill-moved" (list "n" n "layer" *pdfall-text-layer*))))
+         (if (/= n (length all))
+           (pa:warn (pa:msg "pdfall.fill-not-moved" (list "n" (- (length all) n))))))
+        ((= ans keep)
+         (pa:warn (pa:msg "pdfall.fill-left" (list "layers" (pa:layer-list fills)))))
+        (T (princ (strcat "\n" (pa:msg "pdfall.nothing-plotted" nil))) (exit))))))
+
 ;;; ---- The command ------------------------------------------------------------
 
 (defun pa:force-numbers (kind items / nums)
@@ -169,7 +275,7 @@
          (setq by-title (append by-title (list (list key r))))))
       (T
        (setq name (pa:file-safe m))
-       (if (/= m name)
+       (if (/= (pa:slash-safe m) name)
          (setq renamed (cons (pa:msg "pdfall.forced-renamed" (list "marka" m "name" name "where" (pa:where r))) renamed)))
        (setq out (cons (pa:put 'marka name r) out)))))
   (foreach g by-title
@@ -208,7 +314,7 @@
   (= yes (getkword (strcat "\n\n" (pa:msg "pdfall.force-ask" (list "yes" yes "no" no))))))
 
 (defun pa:run (/ hidden yes no ans r drawing records markas all-markas groups base dir files locked e renamed
-                 shown)
+                 shown shown-glued)
   (if (= 0 (getvar "DWGTITLED"))
     (progn (princ (strcat "\n" (pa:msg "pdfall.unsaved" nil))) (exit)))
 
@@ -244,11 +350,21 @@
       (if (= (pa:cyr m) (pa:cyr other))
         (pa:err (pa:msg "check.lookalike" (list "marka" m "other" other))
                 (vl-some '(lambda (r) (if (= (pa:get 'marka r) m) r)) records)))))
-  ;; A марка is a folder and the start of every file name.
+  ;; A марка is a folder and the start of every file name. A / in it ("1/2П", for both 1П and
+  ;; 2П) is written as _ there; any other character Windows forbids is a typo to fix.
   (foreach m markas
-    (if (pa:bad-char m)
-      (pa:err (pa:msg "check.bad-char" (list "marka" m "char" (pa:bad-char m)))
+    (if (pa:bad-char (pa:slash-safe m))
+      (pa:err (pa:msg "check.bad-char" (list "marka" m "char" (pa:bad-char (pa:slash-safe m))))
               (vl-some '(lambda (r) (if (= (pa:get 'marka r) m) r)) records))))
+  ;; A prefix with no space after it ("Джгут1ЧП") was split off by the reader: say where, so the
+  ;; drawing gets its space.
+  (foreach r records
+    (if (and (pa:get 'glued r)
+             (not (member (list (pa:get 'marka r) (pa:get 'glued r)) shown-glued)))
+      (progn
+        (setq shown-glued (cons (list (pa:get 'marka r) (pa:get 'glued r)) shown-glued))
+        (pa:warn (pa:msg "pdfall.glued" (list "text" (pa:get 'glued r) "marka" (pa:get 'marka r)
+                                              "where" (pa:where r)))))))
   ;; groups: (марка листи специфікації текстові-документи), each kind numbered and checked.
   (foreach m markas
     (setq groups (cons (cons m (mapcar '(lambda (k) (pa:check m k (pa:of m k records))) *pa-kinds*)) groups)))
@@ -288,16 +404,19 @@
       (setq ans (getkword (strcat "\n" (pa:msg "pdfall.plot-anyway" (list "yes" yes "no" no)))))
       (if (/= ans yes) (progn (princ (strcat "\n" (pa:msg "pdfall.nothing-plotted" nil))) (exit)))))
 
+  ;; Texts, dimensions and the like on a шар заливки would be missing from the листи без заливки.
+  (pa:ask-fill-content records)
+
   (if (/= 0 (getvar "DBMOD")) (command "_.QSAVE"))
 
   ;; Folders, and the old PDFs of every марка plotted now.
   (setq base (strcat (getvar "DWGPREFIX") (pa:file "folder")))
   (vl-mkdir base)
   (foreach m markas
-    (setq dir (strcat base "\\" m))
+    (setq dir (strcat base "\\" (pa:file-safe m)))
     (vl-mkdir dir)
     (foreach name (vl-directory-files dir "*.pdf" 1)
-      (if (pa:ours-p name m)
+      (if (pa:ours-p name (pa:file-safe m))
         (setq files (cons (strcat dir "\\" name) files)))))
   (foreach path files
     (if (setq e (open path "a")) (close e) (setq locked (cons path locked))))
@@ -308,7 +427,7 @@
       (exit)))
   (foreach path files (vl-file-delete path))
   (foreach name (vl-directory-files base nil -1)
-    (if (not (member name (append '("." "..") all-markas)))
+    (if (not (member name (append '("." "..") (mapcar 'pa:file-safe all-markas))))
       (pa:warn (pa:msg "pdfall.not-a-marka" (list "folder" (pa:file "folder") "name" name)))))
 
   ;; Plot: everything with the шар заливки on, then every лист again with it off.
@@ -323,10 +442,10 @@
   (pa:set-fill T)
   (foreach g groups
     (foreach items (cdr g)
-      (foreach r items (pa:plot r (strcat base "\\" (car g) "\\" (pa:file-name (car g) r nil))))))
+      (foreach r items (pa:plot r (strcat base "\\" (pa:file-safe (car g)) "\\" (pa:file-name (car g) r nil))))))
   (pa:set-fill nil)
   (foreach g groups
-    (foreach r (cadr g) (pa:plot r (strcat base "\\" (car g) "\\" (pa:file-name (car g) r T)))))
+    (foreach r (cadr g) (pa:plot r (strcat base "\\" (pa:file-safe (car g)) "\\" (pa:file-name (car g) r T)))))
   (pa:date-remove)
   (pa:restore)
 
@@ -356,13 +475,13 @@
   ;; --force: the user already chose to go on despite the numbers, so merge.exe needn't ask again;
   ;; --open: merge.exe opens the folder once the combined files are in it.
   (strcat "\"" base "\""
-          (apply 'strcat (mapcar '(lambda (m) (strcat " --only \"" m "\"")) only))
+          (apply 'strcat (mapcar '(lambda (m) (strcat " --only \"" (pa:file-safe m) "\"")) only))
           (if forced " --force" "")
           (if shown (strcat " --open \"" shown "\"") "")))
 
 (defun pa:shown-folder (base markas)
   ;; The folder PDFALL opens after a run: the марка's folder when one марка was plotted, else base.
-  (if (= (length markas) 1) (strcat base "\\" (car markas)) base))
+  (if (= (length markas) 1) (strcat base "\\" (pa:file-safe (car markas))) base))
 
 (defun pa:console-p ()
   ;; Whether this is the console AutoCAD (accoreconsole), which can't start programs: it has no

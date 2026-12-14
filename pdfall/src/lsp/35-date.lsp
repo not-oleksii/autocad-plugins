@@ -48,6 +48,10 @@
           box (if head (pa:date-cell r head))
           in (if box (pa:date-texts r box)))
     (cond
+      ;; A short title block, as on a later аркуш of a текстовий документ, has no Дата column: no date
+      ;; is expected there.
+      ((null head)
+       (pa:log (list "date: no date head" (pa:get 'marka r) (pa:get 'sheet r))))
       ((null box)
        (pa:warn (pa:msg "date.no-cell" (list "marka" (pa:get 'marka r) "where" (pa:where r)))))
       ((null in)
