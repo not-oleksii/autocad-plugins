@@ -23,6 +23,9 @@ New-RibbonIcon $Out 'BPNAME' 'JST' $blue
 New-RibbonIcon $Out 'BPVIEW' 'Вид' $blue
 New-RibbonIcon $Out 'BPFIG' 'Рис.' $blue
 New-RibbonIcon $Out 'BPSTYLE' 'Aa' $grey
+New-RibbonIcon $Out 'BPBLANK' 'Заг.' ([Drawing.Color]::FromArgb(160, 60, 140))
+New-RibbonIcon $Out 'BPREF' 'рис.' ([Drawing.Color]::FromArgb(160, 60, 140))
+New-RibbonIcon $Out 'BPLEAD' 'ТТ' ([Drawing.Color]::FromArgb(160, 60, 140))
 New-RibbonIcon $Out 'BPPART' 'D-Sub' ([Drawing.Color]::FromArgb(210, 120, 30))
 New-RibbonIcon $Out 'BPCENTER' '|A|' $green
 New-RibbonIcon $Out 'TEXTALIGN' '≡' $green
@@ -38,6 +41,11 @@ Add-RibbonPanel $ribbon (Msg 'ribbon.labels-panel') 'BPLABELS' @(
     @{ Name = 'BPVIEW'; Text = (Msg 'ribbon.view'); Help = (Msg 'ribbon.view-help') },
     @{ Name = 'BPFIG'; Text = (Msg 'ribbon.figure'); Help = (Msg 'ribbon.figure-help') },
     @{ Name = 'BPSTYLE'; Text = (Msg 'ribbon.style'); Help = (Msg 'ribbon.style-help') }
+)
+Add-RibbonPanel $ribbon (Msg 'ribbon.blanks-panel') 'BPBLANKS' @(
+    @{ Name = 'BPBLANK'; Text = (Msg 'ribbon.blank'); Help = (Msg 'ribbon.blank-help') },
+    @{ Name = 'BPREF'; Text = (Msg 'ribbon.ref'); Help = (Msg 'ribbon.ref-help') },
+    @{ Name = 'BPLEAD'; Text = (Msg 'ribbon.lead'); Help = (Msg 'ribbon.lead-help') }
 )
 Add-RibbonPanel $ribbon (Msg 'ribbon.parts-panel') 'BPPARTS' @(
     @{ Name = 'BPPART'; Text = (Msg 'ribbon.part'); Help = (Msg 'ribbon.part-help') }

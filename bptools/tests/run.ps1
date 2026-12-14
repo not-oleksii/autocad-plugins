@@ -1,10 +1,11 @@
 ﻿# End-to-end test of the built BPTOOLS.bundle without opening AutoCAD:
 #   1. in an empty metric drawing: the стиль оформлення is made, left alone when it is right, and
-#      put back when changed; then every label command, driven as a user would type at the command
+#      put back when changed; then every label command and the заготовки, driven as a user would type at the command
 #      line (the console AutoCAD has no dialogs, so BPWIRE and BPPART ask at the command line),
 #      the library's parts, and BPCENTER;
 #   2. on the PDFALL sample drawing (..\pdfall\examples\*.dxf), if it is there: позиційні номери and
-#      Рис. numbers are counted across the марка with PDFALL loaded, across the drawing without;
+#      Рис. numbers are counted across the марка with PDFALL loaded, across the drawing without,
+#      and a рамка's 3x3 grid;
 #   3. the template BPTOOLS.dwt;
 #   4. the ribbon tab.
 # Usage: powershell -ExecutionPolicy Bypass -File tests\run.ps1   (run build.bat first, and
@@ -197,6 +198,44 @@ _W
 
 Вертикально
 (show "CENTER-V" (list (equal (cadr (mid-of (entlast))) -220.0 0.01) (mid-of (entlast))))
+(setq ms (dictsearch (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_MLEADERSTYLE"))) *bptools-lead-style*))
+(show "LEADSTYLE" (list (cdr (assoc 45 ms)) (cdr (assoc 2 (entget (cdr (assoc 342 ms))))) (cdr (assoc 174 ms))))
+(setvar "OSMODE" 0)
+(setq before (entlast))
+BPBLANK
+
+1,9
+660
+4,5
+3
+п.1
+0,-400
+
+
+BPBLANK
+Обплетення
+335
+200,-400
+
+
+BPREF
+0,-500
+1,2
+6
+20,-510
+
+BPLEAD
+0,-550
+1
+20,-560
+
+(setq made nil e before)
+(while (setq e (entnext e)) (setq made (cons (entget e) made)))
+(defun count-of (type layer) (length (vl-remove-if-not '(lambda (d) (and (= (cdr (assoc 0 d)) type) (= (cdr (assoc 8 d)) layer))) made)))
+(show "BLANK-TEXTS" (mapcar '(lambda (d) (list (cdr (assoc 1 d)) (cdr (assoc 7 d)))) (vl-remove-if-not '(lambda (d) (member (cdr (assoc 0 d)) '("TEXT" "MTEXT"))) (reverse made))))
+(show "BLANK-PARTS" (list (count-of "HATCH" "0") (count-of "LWPOLYLINE" "0") (count-of "ELLIPSE" "0")
+                          (mapcar '(lambda (d) (cdr (assoc 1 d))) (vl-remove-if-not '(lambda (d) (= (cdr (assoc 0 d)) "DIMENSION")) (reverse made)))))
+(show "BLANK-LEADERS" (mapcar '(lambda (d) (cdr (assoc 304 d))) (vl-remove-if-not '(lambda (d) (= (cdr (assoc 0 d)) "MULTILEADER")) (reverse made))))
 (princ "\nEND-OF-TEST")
 QUIT
 Y
@@ -252,6 +291,12 @@ Check ((Value 'PIN1') -eq '(T T T)') 'pin 1 is at the right of a female роз''
 Check ((Value 'NO-PINS') -eq '(0 nil 9)') "without «З номерами контактів» the part goes in without its pin numbers, while one pasted with them keeps all 9 ($(Value 'NO-PINS'))"
 Check ((Value 'CENTER-H') -match '^\(T ') "BPCENTER moves a text across to midway between the objects' outermost points ($(Value 'CENTER-H'))"
 Check ((Value 'CENTER-V') -match '^\(T ') "and, Вертикально, up or down ($(Value 'CENTER-V'))"
+Check ((Value 'LEADSTYLE') -eq '(3.5 "Виноска" 6)') "the «Виноска» multileader style writes 3.5 high, the first line on the shelf ($(Value 'LEADSTYLE'))"
+Check ((Value 'BLANK-TEXTS') -eq '(("Рис. 6. Заготовка 1" "Підпис рисунка") ("Чорний" "Колір проводу") ("Помаранчевий" "Колір проводу") ("Рис. 7. Заготовка 2" "Підпис рисунка"))') `
+    "BPBLANK captions its figures with the next Рис. and Заготовка numbers and names the wires' colours ($(Value 'BLANK-TEXTS'))"
+Check ((Value 'BLANK-PARTS') -eq '(7 7 1 ("660" "3" "3" "335"))') "it draws the wires as filled bars with hatched stripped ends, an ellipse round them, the sleeve cross-hatched, and the lengths as dimension texts ($(Value 'BLANK-PARTS'))"
+Check ((Value 'BLANK-LEADERS') -eq '("4,5" "п.1" "У розтягнутому стані" "1,2\\Pрис.6" "ТТ")') "the виноски: wire numbers, the ends' note, the sleeve's, BPREF's numbers over «рис.6», BPLEAD's ТТ ($(Value 'BLANK-LEADERS'))"
+Check ($log -match 'Тут немає рамки з маркою') 'outside a рамка the figure is centred on the point, and BPBLANK says so'
 
 $dxf = Get-ChildItem (Join-Path $PSScriptRoot '..\..\pdfall\examples') -Filter '*.dxf' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($dxf -and (Test-Path (Join-Path $Pdfall 'pdfall.lsp'))) {
@@ -270,6 +315,8 @@ $load
 (bp:add-text "figure" (bp:figure-text 2 "") k1)
 (show "WITH-PDFALL" (list (bp:next-pos k1) (bp:next-pos p1) (bp:next-figure k1) (bp:next-figure p1)))
 (setq pdfall:marka-at nil)
+(setq cell (bp:grid-cell k1))
+(show "GRID" (list (equal (list (car cell) (cadr cell)) (list (car k1) (cadr k1)) 0.01) (equal (* 3 (caddr cell)) (- (caddr (pdfall:frame-at k1)) (car (pdfall:frame-at k1))) 0.01)))
 (show "WITHOUT-PDFALL" (list (bp:next-pos k1) (bp:next-figure p1)))
 (princ "\nEND-OF-TEST")
 QUIT
@@ -278,6 +325,7 @@ Y
     $nlog = Invoke-Acad $Work 'numbers' $scr $dxf.FullName
     $log = $nlog
     Check ((Value 'WITH-PDFALL') -eq '(51 91 3 1)') "with PDFALL, the next number counts only the марка's own (К1: 51, 1П: 91, Рис. in К1: 3, in 1П: 1) ($(Value 'WITH-PDFALL'))"
+    Check ((Value 'GRID') -eq '(T T)') "a point in the middle of a рамка is in the middle cell of its 3x3 grid, a third of its width ($(Value 'GRID'))"
     Check ((Value 'WITHOUT-PDFALL') -eq '(91 3)' -and $nlog -match 'PDFALL не завантажено') "without PDFALL, across the whole drawing, and it says so ($(Value 'WITHOUT-PDFALL'))"
 }
 else { Write-Host '  (skipped: no ..\pdfall\examples\*.dxf or no built PDFALL)' }
@@ -298,8 +346,8 @@ $cs = New-Object Autodesk.AutoCAD.Customization.CustomizationSection((Join-Path 
 $tab = $cs.MenuGroup.RibbonRoot.RibbonTabSources | Select-Object -First 1
 $macros = @($cs.MenuGroup.MacroGroups | ForEach-Object { $_.MenuMacros } | ForEach-Object { $_.macro.CLICommand })
 Check ($tab.Text -eq 'Креслення') "BPTOOLS.cuix has a «Креслення» tab ($($tab.Text))"
-Check ((@('BPPOS', 'BPPIN', 'BPWIRE', 'BPNAME', 'BPVIEW', 'BPFIG', 'BPSTYLE', 'TEXTALIGN', 'MLEADERALIGN', 'BPNEW') | Where-Object { $macros -notcontains $_ }).Count -eq 0) `
+Check ((@('BPPOS', 'BPPIN', 'BPWIRE', 'BPNAME', 'BPVIEW', 'BPFIG', 'BPBLANK', 'BPREF', 'BPLEAD', 'BPSTYLE', 'TEXTALIGN', 'MLEADERALIGN', 'BPNEW') | Where-Object { $macros -notcontains $_ }).Count -eq 0) `
     "with a button for each command ($($macros -join ', '))"
-Check (@(Get-ChildItem $Contents -Filter '*_32.png').Count -eq 12) 'and an icon for each'
+Check (@(Get-ChildItem $Contents -Filter '*_32.png').Count -eq 15) 'and an icon for each'
 
 if ($failures) { Write-Host "FAILED: $($failures -join '; ')"; exit 1 } else { Write-Host 'All passed.' }

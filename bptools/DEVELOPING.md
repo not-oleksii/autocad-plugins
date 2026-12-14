@@ -38,10 +38,11 @@ common: 10-text, 12-log, 14-settings, 16-dialog   bp:msg ..., the debug log and 
 15-command.lsp            bp:run, which every command goes through: the style first, one undo step, system variables put back
 20-styles.lsp             bp:ensure-styles: makes the styles and puts back what was changed (ADR 0001)
 30-numbers.lsp            the next позиційний номер and Рис. number in a марка, through pdfall:marka-at
-40-labels.lsp             c:BPPOS, c:BPPIN, c:BPWIRE, c:BPNAME, c:BPVIEW, c:BPFIG, c:BPSTYLE; names, views, captions
+40-labels.lsp             c:BPPOS, c:BPPIN, c:BPWIRE, c:BPNAME, c:BPVIEW, c:BPFIG, c:BPSTYLE; names, views, captions; bp:add-leader
                           and notes are MTEXT one row wide, the rest TEXT
 45-parts.lsp              the catalog of parts with their outlines (made by make_parts.ps1, not edited by hand)
 46-components.lsp         the parts of the components library, added to the catalog (made by tools\components)
+48-blanks.lsp             c:BPBLANK, c:BPREF, c:BPLEAD: заготовки in a cell of the рамка's 3x3 grid (pdfall:frame-at), виноски
 50-new.lsp                c:BPNEW
 60-parts.lsp              c:BPPART: the window, the preview, pasting with rotation and scale, numbers upright (ADR 0002)
 70-center.lsp             c:BPCENTER: texts centred between the outermost points of other objects

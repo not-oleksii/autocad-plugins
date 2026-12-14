@@ -7,6 +7,7 @@
 ;;; c:BPVIEW, c:BPFIG and c:BPSTYLE. tests/run.ps1 also calls:
 ;;;   bp:add-text (kind s pt)        a text of a kind, centred at pt (world coordinates)
 ;;;   bp:add-pos (n arrow shelf)     a позиційний номер from the part at arrow to its shelf (UCS points)
+;;;   bp:add-leader (style s arrow shelf)  any multileader of BPTOOLS likewise, in its style
 ;;;   bp:restyle (ents kind)         gives texts the style of a kind; returns how many
 
 (defun bp:add-text (kind s pt)
@@ -37,12 +38,14 @@
   (setq a (vl-catch-all-apply 'vlax-get-acad-object nil))
   (if (not (vl-catch-all-error-p a)) a))
 
-(defun bp:add-pos (n arrow shelf / acad pts ml)
-  ;; A multileader of the «Позиційний номер» style. With ActiveX it is made directly, since MLEADER
-  ;; asks for its points in the order the user last chose (arrowhead, landing or content first);
-  ;; the console AutoCAD has no ActiveX but asks arrowhead first, and its MLEADER takes one line of
-  ;; text and ends (one more Enter would repeat the command).
-  (bp:set-var "CMLEADERSTYLE" *bptools-pos-style*)
+(defun bp:add-pos (n arrow shelf) (bp:add-leader *bptools-pos-style* n arrow shelf))
+
+(defun bp:add-leader (style n arrow shelf / acad pts ml)
+  ;; A multileader of the style. With ActiveX it is made directly, since MLEADER asks for its
+  ;; points in the order the user last chose (arrowhead, landing or content first); the console
+  ;; AutoCAD has no ActiveX but asks arrowhead first, and its MLEADER takes one line of text and
+  ;; ends (one more Enter would repeat the command).
+  (bp:set-var "CMLEADERSTYLE" style)
   (bp:set-var "CLAYER" *bptools-layer*)
   (if (setq acad (bp:acad))
     (progn

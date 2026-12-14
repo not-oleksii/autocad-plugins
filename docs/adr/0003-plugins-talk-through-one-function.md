@@ -5,7 +5,8 @@ BPTOOLS numbers позиційні номери across a марка, not across 
 So PDFALL publishes one function, and BPTOOLS calls it:
 
 - `(pdfall:marka-at pt)` is the марка of the рамка that point `pt` is in, exactly as typed in its title block, or `nil` when the point is in no рамка or its рамка has no марка; `(pdfall:marka-at pts)` does the same for each point of a list, reading the drawing once.
-- It lives in `pdfall\src\lsp\80-public.lsp` and is named `pdfall:`, not `pa:`, to say it is meant for other plugins. Its name, arguments and result stay the same from version to version, and PDFALL's tests check them.
+- `(pdfall:frame-at pt)` is the рамка that point `pt` is in, as `(llx lly urx ury)`, or `nil` likewise. It came later, for BPTOOLS to place a figure in a cell of the лист's 3x3 grid; it is the second function, added rather than changing the first.
+- They live in `pdfall\src\lsp\80-public.lsp` and are named `pdfall:`, not `pa:`, to say they are meant for other plugins. Their names, arguments and results stay the same from version to version, and PDFALL's tests check them.
 - A plugin that calls it works without PDFALL too: it tests `(if pdfall:marka-at ...)` and falls back to the whole drawing, and says so.
 
 ## Considered options
@@ -15,5 +16,5 @@ So PDFALL publishes one function, and BPTOOLS calls it:
 
 ## Consequences
 
-- Changing what `pdfall:marka-at` takes or returns is a breaking change for BPTOOLS; add a new function instead.
+- Changing what `pdfall:marka-at` or `pdfall:frame-at` takes or returns is a breaking change for BPTOOLS; add a new function instead.
 - BPTOOLS gets PDFALL's fixes to reading drawings without a release of its own.

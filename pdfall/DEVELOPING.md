@@ -63,11 +63,11 @@ common: 16-dialog.lsp     writing and opening DCL dialogs, and the ■/□ lists
 60-paste.lsp              c:PDFLIST, c:PDFSPEC
 62-previews.lsp           every template and its outline (made by make_templates.ps1, not edited by hand)
 65-dialog.lsp             c:PDFSETTINGS, the settings dialog, and PDFALL's window that picks the марки (ADR 0012)
-80-public.lsp             pdfall:marka-at, the one function other plugins may call (../docs/adr/0003)
+80-public.lsp             pdfall:marka-at and pdfall:frame-at, the functions other plugins may call (../docs/adr/0003)
 90-loaded.lsp             the line AutoCAD shows when it loads PDFALL
 ```
 
-`pdfall:marka-at` is a promise to BPTOOLS: keep its name, arguments and result, and add a new function rather than change it. `tests/run.ps1` checks it.
+`pdfall:marka-at` and `pdfall:frame-at` are a promise to BPTOOLS: keep their names, arguments and results, and add a new function rather than change one. `tests/run.ps1` checks it.
 
 `pa:read-drawing` is the one way to read a drawing. It returns `(records problems)`: a record for every рамка with a readable марка, carrying its title-block texts (`zone`), its Аркуш/Аркушів/Арк. cells (`counters`) and its cell edges (`cells`, `rows`), all measured from the рамка's bottom-right corner. The lines and texts it collects stay inside it.
 
