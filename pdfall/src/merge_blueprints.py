@@ -60,6 +60,8 @@ CORNER_LABEL = label("corner")
 # The title block's name cell reads "[prefix] <марка>", e.g. "Джгут 1ЧП" or "1ЧП". These labels
 # also start a title-block line but never a name cell.
 LABELS = set(label("not-names"))
+# The usual prefix of a name cell ("Джгут"), as words in Cyrillic.
+PREFIX = label("prefix").translate(LOOKALIKES).split()
 # The title block sits within this many points of the bottom edge on every sheet format, and
 # within this many of the right edge (185 mm plus the 5 mm margin, and a little more).
 TITLE_BLOCK_HEIGHT = 130
@@ -107,8 +109,32 @@ class Part:
 
 
 def looks(text):
-    """The text with Latin lookalike letters made Cyrillic, for comparing how text looks."""
-    return text.translate(LOOKALIKES).upper()
+    """The text with Latin lookalike letters made Cyrillic, for comparing how text looks. A / is
+    compared as _: PDFALL writes the марка 1/2П as 1_2П in file names."""
+    return text.translate(LOOKALIKES).replace("/", "_").upper()
+
+
+def unglue(words):
+    """The words of a name-cell line with the prefix split off a word it is glued to: "Джгут1ЧП" is
+    "Джгут 1ЧП", as the LISP reader's pa:unglue. A word that goes on in lower case ("Джгути") stays.
+    Returns (words, glued), glued being True when a word was split."""
+    out, glued = [], False
+    last = PREFIX[-1] if PREFIX else None
+    for word in words:
+        if last and len(word) > len(last) and word.startswith(last) and not word[len(last)].islower():
+            out += [last, word[len(last):]]
+            glued = True
+        else:
+            out.append(word)
+    return out, glued
+
+
+def digitless_marka(line):
+    """A марка without a digit: the name's first line without its prefix, joined by _, as the LISP
+    reader has it. "Джгут Лорем" is Лорем, "Пульт Лорем" is Пульт_Лорем."""
+    if PREFIX and len(line) > len(PREFIX) and line[:len(PREFIX)] == PREFIX:
+        line = line[len(PREFIX):]
+    return "_".join(line) if line else None
 
 
 def normalize_words(stem):
@@ -188,7 +214,9 @@ def name_marka(words):
     if not words or words[0] in LABELS:
         return None
     for word in words:
-        if is_marka(word):
+        # a word with a letter and a digit, as pa:marka-p: 2К-Х1 and 1/2П too. Only letters, digits,
+        # - / and _ count: the name cell here has no lower edge, and a "V.1" below it is no марка.
+        if is_marka(word.replace("-", "").replace("/", "").replace("_", "")):
             return word
         if any(c.isdigit() for c in word):
             return None
@@ -277,6 +305,7 @@ def read_title_block(items, page_width=None, pieces=None):
     right = NAME_CELL_RIGHT_LATER if later else NAME_CELL_RIGHT
     title.name = (read_name(pieces, page_width, raw=True, right=right) if pieces is not None
                   else read_name(items, page_width, right=right))
+    title.name = [unglue(line)[0] for line in title.name]
     title.marka = name_marka([w for line in title.name for w in line])
     return title
 
@@ -305,13 +334,16 @@ def load(part):
     # such a text confirms the file's марка but never contradicts it.
     if title.marka is None and any(looks(t) == looks(part.marka) for t in title.alone):
         title.marka = part.marka
-    # A марка without a digit ("Лорем") is a word of the name cell: the last of its first line, unless
-    # a long prefix wrapped it onto the next one.
+    # A марка without a digit ("Лорем", "Пульт Лорем") is the name's first line without its prefix, or
+    # a word of a later line when a long prefix wrapped it there.
     words = [w for line in title.name for w in line]
-    if title.marka is None and any(looks(w) == looks(part.marka) for w in words):
-        title.marka = part.marka
+    first = digitless_marka(title.name[0]) if title.name else None
+    later = [w for line in title.name[1:] for w in line]
     if title.marka is None and words and words[0] not in LABELS:
-        title.marka = title.name[0][-1]
+        if looks(first or "") == looks(part.marka) or any(looks(w) == looks(part.marka) for w in later):
+            title.marka = part.marka
+        else:
+            title.marka = first
 
     if title.marka is None:
         part.unverified.append(msg("merge.field-marka"))
