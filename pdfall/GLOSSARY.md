@@ -17,7 +17,7 @@ The variant of a лист plotted with the шари заливки turned off, u
 _Avoid_: print version, no-fill, unfilled
 
 **Шар заливки**:
-A layer that holds the colour fills of a лист, such as the coloured wires; a drawing may have several, and each user chooses which in PDFSETTINGS. Turning them off is the only difference between a лист and its без заливки variant. Old drawings have none.
+A layer that holds the colour fills of a лист, such as the coloured wires; a drawing may have several, and each user chooses which in PDFSETTINGS. Turning them off is the only difference between a лист and its без заливки variant. Old drawings have none. Texts, dimensions, leaders, tables and pictures don't belong on one: PDFALL lists those it finds in a лист and offers to move them onto «Написи».
 _Avoid_: colour layer, fill
 
 **Специфікація**:
@@ -45,7 +45,7 @@ The stamp in the bottom-right corner of every лист and специфікац�
 _Avoid_: штамп, stamp
 
 **Name cell** (клітинка назви):
-The title block cell that names the product and марка: the prefix, the марка, and on a лист a second line ("Джгут 1ЧП / Складальне креслення", or only "1ЧП"). The марка is one word: its first word with a letter and a digit, or, when none has a digit, the last word of its first line ("Джгут Лорем"). Old drawings write only the марка there ("M1"). PDFLIST and PDFSPEC write the марка there; its text fills the cell and is centred in it, so it wraps only when the марка is too long for the cell.
+The title block cell that names the product and марка: the prefix, the марка, and on a лист a second line ("Джгут 1ЧП / Складальне креслення", or only "1ЧП"). The марка is one word: its first word with a letter and a digit, or, when none has a digit, its first line without the prefix, joined by _ ("Джгут Лорем" is Лорем, "Пульт Лорем" is Пульт_Лорем). A prefix glued to the марка ("Джгут1ЧП") is read as if the space were there, with a warning. A / in a марка (1/2П) is written as _ in its folder and file names. Old drawings write only the марка there ("M1"). PDFLIST and PDFSPEC write the марка there; its text fills the cell and is centred in it, so it wraps only when the марка is too long for the cell.
 _Avoid_: name field, title
 
 **Prefix** (префікс):

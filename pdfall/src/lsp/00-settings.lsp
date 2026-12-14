@@ -28,6 +28,9 @@
 
 ;; The шари заливки until a user chooses their own in PDFSETTINGS (docs/adr/0011).
 (setq *pdfall-fill-layers* '("Цвет" "Колір"))
+;; Where PDFALL moves texts, dimensions, tables and pictures it finds on a шар заливки, so the
+;; листи без заливки keep them. BPTOOLS puts its labels on the same layer.
+(setq *pdfall-text-layer* "Написи")
 
 ;; PDFALL.pc3 is AutoCAD PDF (General Documentation) with "open in viewer" off, so a run does
 ;; not open dozens of viewer windows. PDFALL copies it into the Plotters folder on its first run;

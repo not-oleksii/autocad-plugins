@@ -10,7 +10,7 @@
 ;;;
 ;;; A record is one рамка:
 ;;;   ((kind . "list"|"spec"|"text") (ll x y 0) (ur x y 0) (frame llx lly urx ury) (size name w h)
-;;;    (marka . s) (sheet . n) (total . n) (zone ...) (counters ...) (cells ...) (rows ...))
+;;;    (marka . s) (sheet . n) (total . n) (zone ...) (counters ...) (cells ...) (rows ...) (glued . s))
 ;;; size is the A size of the рамка in its orientation, e.g. ("A3" 420 297). zone holds the texts of
 ;;; its title block as (x y comparable as-typed owner), counters its Аркуш, Аркушів and Арк. cells as
 ;;; pa:title-cells returns them, cells the vertical cell edges around it as (x y1 y2) and rows the
@@ -18,7 +18,8 @@
 ;;; follows from the title block, not the рамка's size: a лист may be any A size, and an old drawing
 ;;; may have an A4 лист (docs/adr/0008-read-old-drawings.md, 0009-every-a-size-and-settings-for-pasting.md).
 ;;; owner is the TEXT or MTEXT entity when it sits directly in Model space (so PDFNUM can edit it),
-;;; nil when it is inside a block.
+;;; nil when it is inside a block. glued is the name-cell word the марка was read from when its
+;;; prefix has no space after it ("Джгут1ЧП" is марка 1ЧП), else nil.
 
 ;;; ---- Geometry ---------------------------------------------------------------
 
@@ -178,6 +179,16 @@
         (while (and (setq e (entnext e)) (= "ATTRIB" (cdr (assoc 0 (setq ad (entget e))))))
           (if (= 0 (logand 1 (cdr (assoc 70 ad)))) (pa:add-text ad m)))))))
 
+(defun pa:add-table (e d m depth / texts hsegs vsegs cellsegs rowsegs)
+  ;; An AutoCAD table (ACAD_TABLE), as a специфікація is often drawn: its anonymous block, placed at
+  ;; its insertion point and turned along its direction (11). Its texts go to tables, which only
+  ;; tell a специфікація's table head (pa:frame-kind); its lines and texts stay out of the рамки and
+  ;; title blocks, so a table row near the title block is never read as one of its cells.
+  (pa:add-insert e (list (assoc 2 d) (assoc 10 d)
+                         (cons 50 (if (assoc 11 d) (angle '(0.0 0.0) (cdr (assoc 11 d))) 0.0)))
+                 m depth)
+  (setq tables (append texts tables)))
+
 (defun pa:walk-ent (e m depth / d type)
   (setq d (entget e) type (cdr (assoc 0 d))
         pa-owner (if (and (= depth 0) (member type '("TEXT" "MTEXT"))) e))
@@ -186,7 +197,8 @@
     ((= type "LWPOLYLINE") (pa:add-pline d m))
     ((member type '("TEXT" "ATTRIB")) (pa:add-text d m))
     ((= type "MTEXT") (pa:add-mtext d m))
-    ((and (= type "INSERT") (< depth 6)) (pa:add-insert e d m depth))))
+    ((and (= type "INSERT") (< depth 6)) (pa:add-insert e d m depth))
+    ((and (= type "ACAD_TABLE") (< depth 6)) (pa:add-table e d m depth))))
 
 (defun pa:walk-block (e m depth)
   (while e
@@ -264,8 +276,9 @@
   ;; "list", "spec" or "text": what the рамка f holds, from its title block, whose texts up to 60 mm
   ;; are zone (docs/adr/0009). The Дата head sits 37.5 mm up on every лист's title block, 32.5 mm on a
   ;; first page and 7.5 mm on a later one; old drawings have Масштаб too. A специфікація has its
-  ;; table head along the рамка's top edge (any of its column heads: a real one may lack some), a
-  ;; текстовий документ doesn't. Only a лист is bigger than A4.
+  ;; table head along the рамка's top edge (any of its column heads: a real one may lack some), drawn
+  ;; in lines and texts or as an AutoCAD table; a текстовий документ doesn't. Only a лист is bigger
+  ;; than A4.
   (setq w (- (caddr f) (car f)) h (- (cadddr f) (cadr f)))
   (cond
     ((> (* w h) (* 1.5 210.0 297.0)) (pa:log "  kind list: bigger than A4") "list")
@@ -278,7 +291,7 @@
     ((setq w (vl-some '(lambda (tx) (if (and (< (car f) (car tx) (caddr f)) (< (- (cadddr f) 20.0) (cadr tx) (cadddr f))
                                             (member (car (pa:words (caddr tx))) (pa:label "spec-heads")))
                                        tx))
-                      texts))
+                      (append texts tables)))
      (pa:log (list "  kind spec: table head" (cadddr w) "at the top"))
      "spec")
     (T (pa:log "  kind text: no scale label, date head below 35 mm, no table head at the top") "text")))
@@ -390,26 +403,84 @@
         (setq top z))))
   (if top (pa:first-line-words (cadddr top))))
 
-(defun pa:read-title (zone counters kind / w i names top sheet total)
-  ;; Returns (names sheet total). names holds (марка-for-comparing марка-as-typed) for every
+(defun pa:prefixes ()
+  ;; The prefixes a name cell may start with, each as its words for comparing: the usual one
+  ;; (Джгут) and the one chosen in the settings, when it is another.
+  (vl-remove nil (mapcar '(lambda (p) (pa:words (pa:cyr p)))
+                         (list (pa:label "prefix") (if pa:prefix (pa:prefix) "")))))
+
+(defun pa:lower-p (ch)
+  ;; Whether the one-character string ch is a lower-case letter.
+  (or (wcmatch ch "[a-z]") (and (vl-string-search ch (pa:label "lower")) T)))
+
+(defun pa:unglue (cw tw / p n c out-c out-t glued)
+  ;; The words cw (for comparing) and tw (as typed) of a name-cell line with a prefix that has no
+  ;; space after it split off: "Джгут1ЧП" is read as "Джгут 1ЧП". Some fonts draw a gap there, so
+  ;; nobody sees that the space is missing. Only a word that goes on with a capital, a digit or a
+  ;; sign is split, so "Джгути" stays one word. Returns (cw tw glued), glued being the first word
+  ;; split, as typed, or nil.
+  (while cw
+    (setq c (car cw)
+          p (vl-some '(lambda (ws / q)
+                        (setq q (last ws))
+                        (if (and (> (strlen c) (strlen q)) (= (substr c 1 (strlen q)) q)
+                                 (not (pa:lower-p (substr c (1+ (strlen q)) 1))))
+                          q))
+                     (pa:prefixes)))
+    (if p
+      (setq n (strlen p)
+            out-c (append (list (substr c (1+ n)) p) out-c)
+            out-t (append (list (substr (car tw) (1+ n)) (substr (car tw) 1 n)) out-t)
+            glued (cond (glued) ((car tw))))
+      (setq out-c (cons c out-c) out-t (cons (car tw) out-t)))
+    (setq cw (cdr cw) tw (cdr tw)))
+  (list (reverse out-c) (reverse out-t) glued))
+
+(defun pa:name-words (z)
+  ;; The words of the first line of the zone entry z, as (for-comparing as-typed glued), see
+  ;; pa:unglue.
+  (pa:unglue (pa:first-line-words (caddr z)) (pa:first-line-words (cadddr z))))
+
+(defun pa:drop-prefix (cw tw / p)
+  ;; The words cw and tw without the prefix they start with, as (cw tw). A line that is only the
+  ;; prefix keeps it.
+  (foreach ws (pa:prefixes)
+    (if (and (null p) (< (length ws) (length cw)) (equal ws (pa:head cw (length ws))))
+      (setq p ws)))
+  (if p
+    (list (pa:tail cw (length p)) (pa:tail tw (length p)))
+    (list cw tw)))
+
+(defun pa:head (l n) (if (and l (> n 0)) (cons (car l) (pa:head (cdr l) (1- n)))))
+(defun pa:tail (l n) (repeat n (setq l (cdr l))) l)
+
+(defun pa:join-under (words)
+  ;; words as one word, joined by _: "Пульт Лорем" becomes Пульт_Лорем.
+  (if words (apply 'strcat (cons (car words) (mapcar '(lambda (w) (strcat "_" w)) (cdr words))))))
+
+(defun pa:read-title (zone counters kind / nw w i names top sheet total glued)
+  ;; Returns (names sheet total glued). names holds (марка-for-comparing марка-as-typed) for every
   ;; name-cell candidate; comparing turns Latin lookalike letters into Cyrillic. Only texts in the
   ;; name cell count, so the organisation cell ("ТОВ Енергія-2") or a connector label drawn near the
-  ;; title block isn't taken for the марка.
+  ;; title block isn't taken for the марка. glued is the word the марка was split from when its
+  ;; prefix has no space after it ("Джгут1ЧП"), or nil.
   (foreach c counters
     (if (caddr c) (if (= (car c) 'total) (setq total (caddr c)) (setq sheet (caddr c)))))
   (foreach z zone
-    (setq w (pa:words (car (pa:split (caddr z) "\n"))))
+    (setq nw (pa:name-words z) w (car nw))
     (if (and (pa:name-cell-p z kind) (setq i (pa:name-marka w)) (> i 0))
-      (setq names (cons (list (nth i w) (nth i (pa:words (car (pa:split (cadddr z) "\n"))))) names))))
+      (setq names (cons (list (nth i w) (nth i (cadr nw))) names)
+            glued (cond (glued) ((caddr nw))))))
   ;; A марка with no prefix ("3Р", or an old drawing's "M1") counts only when no text has one with a
   ;; prefix.
   (if (null names)
     (foreach z zone
-      (setq w (pa:words (car (pa:split (caddr z) "\n"))))
+      (setq nw (pa:name-words z) w (car nw))
       (if (and (pa:name-cell-p z kind) (= 0 (pa:name-marka w)))
-        (setq names (cons (list (car w) (car (pa:words (car (pa:split (cadddr z) "\n"))))) names)))))
-  ;; A марка without a digit ("Лорем") is the last word of the name's first line: PDFLIST writes
-  ;; "[prefix] марка" there and the лист's second line under it, and a prefix has no digits.
+        (setq names (cons (list (car w) (car (cadr nw))) names)))))
+  ;; A марка without a digit ("Лорем", "Пульт Лорем") is the name's first line without its prefix,
+  ;; as one word: PDFLIST writes "[prefix] марка" there and the лист's second line under it. So
+  ;; "Джгут Лорем" is Лорем and "Пульт Лорем" is Пульт_Лорем, two марки.
   (if (null names)
     (progn
       (foreach z zone
@@ -418,10 +489,14 @@
                  (or (null top) (> (cadr z) (cadr top))))
           (setq top z)))
       (if top
-        (setq names (list (list (last (pa:first-line-words (caddr top))) (last (pa:first-line-words (cadddr top)))))))
-      (pa:log (if top (list "  marka without a digit: last word of the top name-cell text" (cadddr top))
+        (progn
+          (setq nw (pa:name-words top)
+                glued (caddr nw)
+                w (pa:drop-prefix (car nw) (cadr nw)))
+          (setq names (list (list (pa:join-under (car w)) (pa:join-under (cadr w)))))))
+      (pa:log (if top (list "  marka without a digit: the top name-cell text without its prefix" (cadddr top))
                   "  marka: the name cell has no text"))))
-  (list names sheet total))
+  (list names sheet total glued))
 
 (defun pa:paper (r)
   ;; The paper a рамка is plotted on: its size as (name width height) in the рамка's orientation,
@@ -447,8 +522,8 @@
     (pa:log (list "    text" (car z) (cadr z) (if (pa:name-cell-p z kind) "[name cell]" "")
                   (if (nth 4 z) (cdr (assoc 0 (entget (nth 4 z)))) "in-block") (vl-string-translate "\n" "|" (cadddr z))))))
 
-(defun pa:read-drawing (/ texts hsegs vsegs cellsegs rowsegs pa-owner frames kind zone counters title names r
-                          records problems)
+(defun pa:read-drawing (/ texts tables hsegs vsegs cellsegs rowsegs pa-owner frames kind zone counters title
+                          names r records problems)
   ;; Walks Model space and reads every рамка's title block. Returns (records problems): one record
   ;; per рамка with a readable марка, and (message . record) for every рамка without one, in the
   ;; order found; the record is nil when there is no рамка at all.
@@ -489,7 +564,9 @@
                   (cons 'zone zone)
                   (cons 'counters counters)
                   (cons 'cells (pa:cells f))
-                  (cons 'rows (pa:rows f))))
+                  (cons 'rows (pa:rows f))
+                  ;; the name-cell word the марка was split from, when its prefix has no space after it
+                  (cons 'glued (cadddr title))))
     (if (pa:log-on-p)
       (progn
         (pa:log-zone f zone kind)
