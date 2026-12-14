@@ -40,6 +40,18 @@ _Avoid_: wire label, маркування
 The label naming a роз'єм by its type, such as «Futaba - M» or «JST GH 1.25 4 pin», placed by its вигляди.
 _Avoid_: part name, title
 
+**Заготовка**:
+A piece cut to length before the джгут is assembled: a bundle of wires (with their colours, stripped ends and numbers), a sleeve (ПЕТ or ПМЛ обплетення) or a термозбіжна трубка. Drawn as its own рисунок, «Рис. N. Заготовка M», at one drawn length whatever its real length, which the dimension gives. Numbered across the марка.
+_Avoid_: blank, template, шаблон
+
+**Сітка 3×3**:
+The 3 by 3 cells a лист is divided into, measured from the outer edge of the рамка (140×99 mm on A3). One рисунок заготовки takes one cell; the bottom-right cell holds the основний напис.
+_Avoid_: grid, layout
+
+**Виноска**:
+A leader with a short note on its shelf, such as ТТ, ПМЛ, «Не лудити!», п.1, or wire numbers over «рис. N» pointing to the заготовка they come from. Unlike a позиційний номер it ends in an arrow.
+_Avoid_: leader, callout, мітка
+
 **Термозбіжна трубка**:
 A heat-shrink sleeve over wires or over the back of a роз'єм, drawn at its length on the джгут.
 _Avoid_: термоусадка, heat-shrink

@@ -5,6 +5,10 @@
 ;;;   BPNAME    назва роз'єму
 ;;;   BPVIEW    the «Вигляд з …» note
 ;;;   BPFIG     the «Рис. N» caption, numbered on across the марка
+;;;   BPBLANK   a whole «Рис. N. Заготовка M» figure (wires, a braided sleeve or heat-shrink), in a cell
+;;;             of the лист's 3x3 grid
+;;;   BPLEAD    a виноска with a short note (ТТ, ПМЛ, «Не лудити!» …)
+;;;   BPREF     a виноска with wire numbers and the рис. of their заготовка under the shelf
 ;;;   BPSTYLE   gives texts already drawn the style of a kind of label
 ;;;   BPPART    pastes a вигляд of a part of the library
 ;;;   BPCENTER  centres texts between the outermost points of other objects
@@ -29,11 +33,12 @@
   '(("pos"       "Позиційний номер"     5.0 "Позиційний")
     ("pin"       "Номер контакту"       2.5 "Контакт")
     ("pin-small" "Номер контакту малий" 1.8 "Малий")
-    ("wire"      "Колір проводу"        2.5 "Колір")
+    ("wire"      "Колір проводу"        3.5 "Колір")
     ("name"      "Назва роз'єму"        3.5 "Назва")
     ("view"      "Вигляд"               3.5 "Вигляд")
     ("figure"    "Підпис рисунка"       5.0 "Рисунок")
     ("note"      "Примітка"             3.5 "Примітка")
+    ("lead"      "Виноска"              3.5 "Виноска")
     ("dim"       "Розміри"              3.5 "Розміри")))
 
 ;; The kinds of label written as multiline text (MTEXT): pasted as one row, as wide as their text,
@@ -71,6 +76,9 @@
 ;; The multileader style of позиційні номери (the number on a shelf, a dot on the part, ГОСТ 2.109)
 ;; and the dimension style, both named after their text style.
 (setq *bptools-pos-style* "Позиційний номер")
+;; The multileader style of the other виноски: the text in the «Виноска» style on a shelf, an arrow
+;; at the object, the first line above the shelf and the rest under it (a рис. reference).
+(setq *bptools-lead-style* "Виноска")
 (setq *bptools-dim-style* "Розміри")
 
 ;; How AutoCAD words Esc in a language other than English, as a wcmatch pattern (Russian:
@@ -83,3 +91,20 @@
   (setq *bptools-home*
     (cond ((findfile "bptools.lsp") (vl-filename-directory (findfile "bptools.lsp")))
           ((strcat (getenv "APPDATA") "\\Autodesk\\ApplicationPlugins\\BPTOOLS.bundle\\Contents")))))
+
+;;; ---- Заготовки --------------------------------------------------------------
+;;; The листи are laid out on a 3x3 grid: a рамка is split into 3 by 3 equal cells from its outer
+;;; edge, 140x99 on an A3, and a figure of BPBLANK fills one cell. The drawing is not to scale: the
+;;; real length is the dimension's text. The sizes below are in mm on the sheet.
+(setq *bptools-grid* 3)
+
+;; How a figure is drawn, in mm on the sheet: the length of a wire or a sleeve as a part of the
+;; cell's width, the wires' pitch and thickness, the stripped end's length and thickness, the height
+;; of a braided sleeve (cross-hatched, ПЕТ or ПМЛ) and of heat-shrink (a plain rectangle).
+(setq *bptools-blank*
+  '((length . 0.4) (pitch . 5.0) (wire . 2.75) (end . 6.7) (core . 1.85) (sleeve . 11.0) (shrink . 8.0)))
+
+;; The colour each wire colour of the labels' list is filled with, in the same order: an AutoCAD
+;; colour number, or (r g b). nil draws the outline only (white, and any colour typed by name).
+(setq *bptools-wire-colours*
+  '(7 1 2 3 5 nil (150 75 0) 8 30 (150 60 200) (255 150 200) 4 (154 205 50)))

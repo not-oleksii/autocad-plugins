@@ -1,7 +1,7 @@
 ;;; ---- Стиль оформлення -------------------------------------------------------
 ;;; Brings the стиль оформлення into the drawing and puts back what someone changed in it
 ;;; (docs/adr/0001): the text styles of *bptools-styles*, the dimension style and the multileader
-;;; style of позиційні номери named in 00-settings.lsp, and the «Написи» layer, which is also
+;;; styles of позиційні номери and of the other виноски named in 00-settings.lsp, and the «Написи» layer, which is also
 ;;; turned on, thawed and unlocked. Only these, found by their names; the drawing's other styles
 ;;; and texts are left as they are. Other files may call:
 ;;;   bp:ensure-styles   makes or restores them all; returns the names it made or restored
@@ -69,27 +69,42 @@
       (setvar "DIMBLK" (if (= old "") "." old))))
   (cdr (assoc 330 (entget (tblobjname "BLOCK" name)))))
 
-(defun bp:ensure-pos-style (/ dict want e std new)
-  ;; Made from the drawing's Standard multileader style: the number in the «Позиційний номер» text
-  ;; style on a horizontal shelf (attached at its underline), a dot at the part, not annotative.
+(defun bp:ensure-ml-style (name want drop / dict e std new)
+  ;; The multileader style name, made from the drawing's Standard one with the pairs of want, and
+  ;; without the codes of drop; or put back to want. Returns name when it made or restored it.
   (if (setq dict (cdr (assoc -1 (dictsearch (namedobjdict) "ACAD_MLEADERSTYLE"))))
-    (progn
-      (setq want (list '(170 . 2) '(173 . 1) '(290 . 1) '(42 . 0.5) '(291 . 1) '(43 . 1.0)
-                       (cons 341 (bp:arrow "_DOT")) '(44 . 1.0)
-                       (cons 342 (tblobjname "STYLE" (bp:kind-style "pos")))
-                       '(174 . 5) '(178 . 5) '(175 . 1) (cons 45 (bp:kind-height "pos")) '(292 . 0) '(296 . 0) '(271 . 0)))
-      (cond ((setq e (dictsearch dict *bptools-pos-style*))
-             (if (bp:differs want e) (progn (entmod (bp:put want e)) *bptools-pos-style*)))
-            ((setq std (dictsearch dict "Standard"))
-             (setq new (entmakex (bp:put (cons '(3 . "") want)
-                                         (append '((0 . "MLEADERSTYLE") (100 . "AcDbMLeaderStyle"))
-                                                 (bp:strip std '(-1 0 5 100 102 330))))))
-             (if new (progn (dictadd dict *bptools-pos-style* new) *bptools-pos-style*)))))))
+    (cond ((setq e (dictsearch dict name))
+           (if (bp:differs want e) (progn (entmod (bp:put want e)) name)))
+          ((setq std (dictsearch dict "Standard"))
+           (setq new (entmakex (bp:put (cons '(3 . "") want)
+                                       (append '((0 . "MLEADERSTYLE") (100 . "AcDbMLeaderStyle"))
+                                               (bp:strip std (append '(-1 0 5 100 102 330) drop))))))
+           (if new (progn (dictadd dict name new) name))))))
+
+(defun bp:ensure-pos-style ()
+  ;; The number in the «Позиційний номер» text style on a horizontal shelf (attached at its
+  ;; underline), a dot at the part, not annotative.
+  (bp:ensure-ml-style *bptools-pos-style*
+    (list '(170 . 2) '(173 . 1) '(290 . 1) '(42 . 0.5) '(291 . 1) '(43 . 1.0)
+          (cons 341 (bp:arrow "_DOT")) '(44 . 1.0)
+          (cons 342 (tblobjname "STYLE" (bp:kind-style "pos")))
+          '(174 . 5) '(178 . 5) '(175 . 1) (cons 45 (bp:kind-height "pos")) '(292 . 0) '(296 . 0) '(271 . 0))
+    nil))
+
+(defun bp:ensure-lead-style ()
+  ;; The text in the «Виноска» text style, its first line on the shelf and the others under it
+  ;; (attached at the underline of its top line), AutoCAD's filled arrow at the object (no arrowhead
+  ;; block: the Standard style's is dropped), not annotative.
+  (bp:ensure-ml-style *bptools-lead-style*
+    (list '(170 . 2) '(173 . 1) '(290 . 1) '(42 . 0.5) '(291 . 1) '(43 . 1.0) '(44 . 2.5)
+          (cons 342 (tblobjname "STYLE" (bp:kind-style "lead")))
+          '(174 . 6) '(178 . 6) '(175 . 1) (cons 45 (bp:kind-height "lead")) '(292 . 0) '(296 . 0) '(271 . 0))
+    '(341)))
 
 (defun bp:ensure-styles (/ done)
   (foreach s *bptools-styles*
     (if (bp:ensure-text-style (cadr s) (caddr s)) (setq done (cons (cadr s) done))))
-  (foreach x (list (bp:ensure-layer) (bp:ensure-dim-style) (bp:ensure-pos-style))
+  (foreach x (list (bp:ensure-layer) (bp:ensure-dim-style) (bp:ensure-pos-style) (bp:ensure-lead-style))
     (if x (setq done (cons x done))))
   (bp:log (cons "styles: made or restored" (reverse done)))
   (reverse done))
