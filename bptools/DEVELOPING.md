@@ -89,7 +89,7 @@ tools\step-views\make_views.bat "<components library>\connectors" --dry
 tools\step-views\make_views.bat "<components library>\connectors"
 ```
 
-`--dry` lists the models that have no drawing yet; without it each gets `dwg blueprints\<family>\<model>.DWG`. A DWG already there is never overwritten, so delete one to have it made again. `--only=<regex>` takes only the models whose path matches. The first run sets up Python with OpenCascade and ezdxf in `%LOCALAPPDATA%\bptools-step-views`; it needs `py` and AutoCAD 2024's console.
+`--dry` lists the models that have no drawing yet; without it each gets `dwg blueprints\<family>\<model>.DWG`. A DWG already there is never overwritten, so delete one to have it made again. `--only=<regex>` takes only the models whose path matches. The first run sets up Python with OpenCascade and ezdxf in `%LOCALAPPDATA%\bptools-step-views`; it needs `py` and the console of AutoCAD 2024 or newer.
 
 Each drawing has 10 views, hidden lines removed, at 1:1 in mm on layer 0:
 
@@ -120,7 +120,7 @@ It reads only the drawings that changed since the last run (by their contents, i
 
 ## Building and testing
 
-`build.bat` needs AutoCAD 2024 (for the template and the ribbon). Then:
+`build.bat` needs AutoCAD 2024 or newer (for the template and the ribbon; `..\common\find-acad.ps1` picks the newest, or the folder in `PLUGINS_ACAD`; from AutoCAD 2025 on the ribbon also needs PowerShell 7, `winget install Microsoft.PowerShell`). Then:
 
 ```bash
 powershell -ExecutionPolicy Bypass -File tests/run.ps1

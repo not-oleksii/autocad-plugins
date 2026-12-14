@@ -9,3 +9,6 @@ examples/
 
 # Makers' datasheets used to draw parts; not ours to publish.
 datasheets/
+
+# Real project drawings brought in to check the plugins against; never commit them.
+temp/

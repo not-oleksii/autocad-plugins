@@ -4,10 +4,12 @@
 # build.bat runs it: powershell -File src\ribbon.ps1 -Out dist\BPTOOLS.bundle\Contents
 param(
     [Parameter(Mandatory = $true)][string]$Out,
-    [string]$Acad = 'C:\Program Files\Autodesk\AutoCAD 2024'
+    [string]$Acad   # AutoCAD's folder; the newest installed if not given (..\..\common\find-acad.ps1)
 )
+if (-not $Acad) { $Acad = & (Join-Path $PSScriptRoot '..\..\common\find-acad.ps1') }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\common\ribbon.ps1')
+if (Restart-InRibbonHost $Acad $PSCommandPath @{ Out = $Out; Acad = $Acad }) { exit $LASTEXITCODE }
 # The button texts are in messages.json.
 $messages = (Get-Content (Join-Path $PSScriptRoot 'messages.json') -Raw -Encoding UTF8 | ConvertFrom-Json).messages
 function Msg($key) { $messages.$key }

@@ -14,16 +14,17 @@ param(
     [string]$Contents = (Join-Path $PSScriptRoot '..\dist\BPTOOLS.bundle\Contents'),
     [string]$Pdfall = (Join-Path $PSScriptRoot '..\..\pdfall\dist\PDFALL.bundle\Contents'),
     [string]$Work = (Join-Path $env:TEMP 'bptools-test'),
-    [string]$Acad = 'C:\Program Files\Autodesk\AutoCAD 2024\accoreconsole.exe',
+    [string]$Acad,   # accoreconsole.exe; the newest installed AutoCAD's if not given (..\..\common\find-acad.ps1)
     [int]$Seconds = 300
 )
+if (-not $Acad) { $Acad = Join-Path (& (Join-Path $PSScriptRoot '..\..\common\find-acad.ps1')) 'accoreconsole.exe' }
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\common\tests\acad.ps1')
 $Contents = (Resolve-Path $Contents).Path
 $failures = @()
 if (Test-Path $Work) { Remove-Item $Work -Recurse -Force }
 New-Item $Work -ItemType Directory | Out-Null
-$iso = 'C:\Program Files\Autodesk\AutoCAD 2024\UserDataCache\en-us\Template\acadiso.dwt'
+$iso = Join-Path (Split-Path $Acad) 'UserDataCache\en-us\Template\acadiso.dwt'
 $c = $Contents -replace '\\', '/'
 
 # LISP the scripts share: the BPTOOLS just built, its settings reset (the console's profile is
@@ -341,11 +342,10 @@ $log = Invoke-Acad $Work 'template' $scr (Join-Path $Contents 'BPTOOLS.dwt')
 Check ((Value 'CURRENT') -eq '0,Примітка,Позиційний номер,Розміри,4' -and (Value 'HAS') -eq 'yes') "BPTOOLS.dwt has the styles, with «Примітка», «Позиційний номер» and «Розміри» current, in mm ($(Value 'CURRENT'))"
 
 Write-Host 'The ribbon tab...'
-[Reflection.Assembly]::LoadFrom('C:\Program Files\Autodesk\AutoCAD 2024\AcCui.dll') | Out-Null
-$cs = New-Object Autodesk.AutoCAD.Customization.CustomizationSection((Join-Path $Contents 'BPTOOLS.cuix'))
-$tab = $cs.MenuGroup.RibbonRoot.RibbonTabSources | Select-Object -First 1
-$macros = @($cs.MenuGroup.MacroGroups | ForEach-Object { $_.MenuMacros } | ForEach-Object { $_.macro.CLICommand })
-Check ($tab.Text -eq 'Креслення') "BPTOOLS.cuix has a «Креслення» tab ($($tab.Text))"
+. (Join-Path $PSScriptRoot '..\..\common\ribbon.ps1')
+$rb = Read-Ribbon (Split-Path $Acad) (Join-Path $Contents 'BPTOOLS.cuix')
+$macros = @($rb.CliCommands)
+Check ($rb.Tab -eq 'Креслення') "BPTOOLS.cuix has a «Креслення» tab ($($rb.Tab))"
 Check ((@('BPPOS', 'BPPIN', 'BPWIRE', 'BPNAME', 'BPVIEW', 'BPFIG', 'BPBLANK', 'BPREF', 'BPLEAD', 'BPSTYLE', 'TEXTALIGN', 'MLEADERALIGN', 'BPNEW') | Where-Object { $macros -notcontains $_ }).Count -eq 0) `
     "with a button for each command ($($macros -join ', '))"
 Check (@(Get-ChildItem $Contents -Filter '*_32.png').Count -eq 15) 'and an icon for each'

@@ -12,6 +12,64 @@
 # A button's Name is its command, and its icons are <Name>_16.png and <Name>_32.png next to the
 # .cuix, which AutoCAD finds through the support path that PackageContents.xml points at Contents.
 
+# AcCui.dll is built for .NET Framework up to AutoCAD 2024, which Windows PowerShell 5.1 loads, and
+# for .NET 8 from 2025 on (that AutoCAD has acdbmgd.runtimeconfig.json), which only PowerShell 7
+# (pwsh) loads. Whether this PowerShell can load $Acad's.
+function Test-RibbonHost($Acad) {
+    $core = Test-Path (Join-Path $Acad 'acdbmgd.runtimeconfig.json')
+    $core -eq ($PSVersionTable.PSEdition -eq 'Core')
+}
+
+# The pwsh that loads a .NET 8 AcCui.dll, or an error that says how to get it.
+function Get-Pwsh {
+    $p = Get-Command pwsh -ErrorAction SilentlyContinue
+    if ($p) { return $p.Source }
+    $p = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+    if (Test-Path $p) { return $p }
+    throw 'AutoCAD 2025 and newer need PowerShell 7 for the ribbon: winget install Microsoft.PowerShell'
+}
+
+# Runs the calling script again in the PowerShell that can load $Acad's AcCui.dll, if this one can't,
+# and returns whether it did; the caller then exits with $LASTEXITCODE:
+#   if (Restart-InRibbonHost $Acad $PSCommandPath @{ Out = $Out; Acad = $Acad }) { exit $LASTEXITCODE }
+function Restart-InRibbonHost($Acad, $script, $params) {
+    if (Test-RibbonHost $Acad) { return $false }
+    $argv = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script)
+    foreach ($k in $params.Keys) { $argv += "-$k"; $argv += $params[$k] }
+    & (Get-Pwsh) @argv
+    $true
+}
+
+# What the tests check in a built .cuix: its first tab's text and whether AutoCAD adds it by itself,
+# and each button's command, typed command, label and large image. Read with $Acad's AcCui.dll, in
+# pwsh when this PowerShell can't load it.
+function Read-Ribbon($Acad, $cuix) {
+    if (-not (Test-RibbonHost $Acad)) {
+        # Through a UTF-8 file: the console would garble the Cyrillic labels.
+        $me = Join-Path $PSScriptRoot 'ribbon.ps1'
+        $tmp = [IO.Path]::GetTempFileName()
+        $q = { param($x) "'" + ($x -replace "'", "''") + "'" }
+        $code = ". $(& $q $me); [IO.File]::WriteAllText($(& $q $tmp), (Read-Ribbon $(& $q $Acad) $(& $q $cuix) | ConvertTo-Json -Depth 4), [Text.Encoding]::UTF8)"
+        & (Get-Pwsh) -NoProfile -ExecutionPolicy Bypass -Command $code
+        if ($LASTEXITCODE) { throw "pwsh could not read $cuix" }
+        $r = [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8) | ConvertFrom-Json
+        Remove-Item $tmp
+        return $r
+    }
+    [Reflection.Assembly]::LoadFrom((Join-Path $Acad 'AcCui.dll')) | Out-Null
+    $cs = New-Object Autodesk.AutoCAD.Customization.CustomizationSection($cuix)
+    $tab = @($cs.MenuGroup.RibbonRoot.RibbonTabSources)[0]
+    $macros = @($cs.MenuGroup.MacroGroups | ForEach-Object { $_.MenuMacros })
+    [pscustomobject]@{
+        Tab = $tab.Text
+        Display = "$($tab.DefaultDisplay)"
+        Commands = @($macros | ForEach-Object { $_.macro.Command })
+        CliCommands = @($macros | ForEach-Object { $_.macro.CLICommand })
+        Images = @($macros | ForEach-Object { $_.macro.LargeImage })
+        Labels = @($cs.MenuGroup.RibbonRoot.RibbonPanelSources | ForEach-Object { $_.Items } | ForEach-Object { $_.Items } | ForEach-Object { $_.Text })
+    }
+}
+
 function Initialize-Ribbon($Acad) {
     # LoadFrom also finds AcCui's own dependencies in AutoCAD's folder.
     [Reflection.Assembly]::LoadFrom((Join-Path $Acad 'AcCui.dll')) | Out-Null

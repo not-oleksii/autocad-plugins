@@ -21,7 +21,8 @@ build.bat                 builds dist\PDFALL.zip
 release.ps1               raises the version (-Prepare) and publishes a GitHub release, with ..\common\release.ps1
 CHANGELOG.md              what changed in each version, in Ukrainian; also the release notes
 tests\run.ps1             runs the built PDFNUM, PDFALL, merge.exe and the paste commands without opening AutoCAD,
-                          on the sample drawing, the old drawings in examples\old and every template
+                          on every template and on рамки it pastes itself; also on the sample drawing and the old
+                          drawings in examples\old where that folder is there (on a release PC it may not be)
 tests\install.ps1         tests the installer and the updater against fake AutoCAD settings and a fake release list
 merge.bat, check.bat      run the Python merge by hand (check.bat only reports problems)
 ..\.github                the pull request template and the CI check
@@ -114,7 +115,7 @@ Colleagues read `src\guide.html`, not the Markdown files: it opens in any browse
 
 ## Building and testing
 
-`build.bat` needs AutoCAD 2024 installed (for the ribbon) and `py -3 -m pip install pyinstaller pypdf` once. Then run both tests:
+`build.bat` needs AutoCAD 2024 or newer installed (for the ribbon; `..\common\find-acad.ps1` picks the newest, or the folder in `PLUGINS_ACAD`; from AutoCAD 2025 on the ribbon also needs PowerShell 7, `winget install Microsoft.PowerShell`, which the scripts start by themselves) and `py -3 -m pip install pyinstaller pypdf` once. Then run both tests:
 
 ```bash
 powershell -ExecutionPolicy Bypass -File tests/run.ps1

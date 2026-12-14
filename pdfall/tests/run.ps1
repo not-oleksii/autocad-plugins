@@ -1,5 +1,5 @@
 ﻿# End-to-end test of the built PDFALL.bundle without opening AutoCAD:
-#   1. on examples\Креслення приклад.dxf: PDFNUM (to fill the empty counters) and PDFALL in accoreconsole
+#   1. on examples\Креслення приклад.dxf, if it is there (real drawings, kept out of git): PDFNUM (to fill the empty counters) and PDFALL in accoreconsole
 #      with a throwaway AutoCAD profile, then merge.exe on the PDFs;
 #      then PDFALL again with only some of its марки picked;
 #   2. on the old project drawings in examples\old, if there are any: PDFNUM, PDFALL and merge.exe,
@@ -13,9 +13,11 @@
 param(
     [string]$Contents = (Join-Path $PSScriptRoot '..\dist\PDFALL.bundle\Contents'),
     [string]$Work = (Join-Path $env:TEMP 'pdfall-test'),
-    [string]$Acad = 'C:\Program Files\Autodesk\AutoCAD 2024\accoreconsole.exe',
+    [string]$Acad,   # accoreconsole.exe; the newest installed AutoCAD's if not given (..\..\common\find-acad.ps1)
     [int]$Seconds = 300
 )
+if (-not $Acad) { $Acad = Join-Path (& (Join-Path $PSScriptRoot '..\..\common\find-acad.ps1')) 'accoreconsole.exe' }
+$iso = Join-Path (Split-Path $Acad) 'UserDataCache\en-us\Template\acadiso.dwt'
 $ErrorActionPreference = 'Stop'
 $Contents = (Resolve-Path $Contents).Path
 $failures = @()
@@ -23,15 +25,16 @@ function Check($ok, $what) {
     if ($ok) { Write-Host "  ok    $what" } else { Write-Host "  FAIL  $what"; $script:failures += $what }
 }
 
-# Runs an AutoCAD script in accoreconsole (on $Dxf, or on an empty drawing) with a throwaway profile
-# and returns its log. The script is UTF-8 with BOM so Cyrillic survives.
+# Runs an AutoCAD script in accoreconsole (on $Dxf, or on an empty metric drawing) with a throwaway
+# profile and returns its log. The script is UTF-8 with BOM so Cyrillic survives. The empty drawing
+# starts from acadiso.dwt: newer consoles start one in inches, which would shrink a pasted mm рамка.
 function Invoke-Acad($Name, $ScriptText, $Dxf) {
     $dir = Join-Path $Work $Name
     New-Item $dir -ItemType Directory -Force | Out-Null
     $scrPath = Join-Path $dir 'run.scr'
     [IO.File]::WriteAllText($scrPath, $ScriptText, (New-Object Text.UTF8Encoding($true)))
     $out = Join-Path $dir 'acad.txt'
-    $open = if ($Dxf) { "/i `"$Dxf`" " } else { '' }
+    $open = if ($Dxf) { "/i `"$Dxf`" " } else { "/i `"$iso`" " }
     $acadArgs = "$($open)/s `"$scrPath`" /l en-US /isolate pdfall$Name `"$(Join-Path $dir 'user')`""
     $p = Start-Process $Acad -ArgumentList $acadArgs -WorkingDirectory $dir -RedirectStandardOutput $out -PassThru -NoNewWindow
     # With /isolate, accoreconsole sometimes never exits after QUIT, so stop it once the script is done.
@@ -53,9 +56,6 @@ function Invoke-Acad($Name, $ScriptText, $Dxf) {
 if (Test-Path $Work) { Remove-Item $Work -Recurse -Force }
 $plotters = Join-Path $Work 'Plotters'
 New-Item $plotters -ItemType Directory -Force | Out-Null
-$dxf = Get-ChildItem (Join-Path $PSScriptRoot '..\examples') -Filter '*.dxf' | Select-Object -First 1
-Copy-Item $dxf.FullName (Join-Path $Work 'sample.dxf')
-
 # LISP shared by both drawings: the texts reading some date in Model space, and whether a рамка has
 # the day's date.
 $dateLisp = @"
@@ -71,9 +71,20 @@ $dateLisp = @"
            (date-ents (pa:today))))
 "@
 
-# AutoCAD script: forward slashes in paths.
+# Paths for AutoCAD scripts: forward slashes.
 $w = $Work -replace '\\', '/'
 $c = $Contents -replace '\\', '/'
+# Answers for merge.exe's questions.
+$answers = Join-Path $Work 'answers.txt'
+[IO.File]::WriteAllText($answers, "y`ny`n", (New-Object Text.UTF8Encoding($false)))
+
+$dxf = Get-ChildItem (Join-Path $PSScriptRoot '..\examples') -Filter '*.dxf' -ErrorAction SilentlyContinue | Select-Object -First 1
+$out = $null; $mergeOut = $null
+if (-not $dxf) { Write-Host '  skip  the sample drawing: examples has no .dxf (the rest runs on рамки the test pastes itself)' }
+else {
+Copy-Item $dxf.FullName (Join-Path $Work 'sample.dxf')
+
+
 $scr = @"
 (setvar "SECURELOAD" 0)
 (setenv "PrinterConfigDir" "$($plotters -replace '\\', '\\')")
@@ -152,8 +163,6 @@ Get-ChildItem (Join-Path $exported 'К1') -Filter '*.pdf' | Where-Object { $_.Na
     Copy-Item $_.FullName (Join-Path $oldDir $n)
 }
 $oldCount = @(Get-ChildItem $oldDir).Count
-$answers = Join-Path $Work 'answers.txt'
-[IO.File]::WriteAllText($answers, "y`ny`n", (New-Object Text.UTF8Encoding($false)))
 $m2 = Start-Process (Join-Path $Contents 'merge.exe') -ArgumentList "`"$(Join-Path $Work 'oldnames')`"" -RedirectStandardInput $answers `
     -RedirectStandardOutput (Join-Path $Work 'merge-old.txt') -PassThru -NoNewWindow
 $null = $m2.Handle
@@ -214,6 +223,7 @@ $null = $m5.Handle
 if (-not $m5.WaitForExit(120000)) { $m5.Kill(); $script:failures += 'merge.exe (picked) timed out' }
 $pickMerged = @(Get-ChildItem $pickOut -Recurse -Filter '*загальний*.pdf' | ForEach-Object { $_.Name } | Sort-Object)
 Check (($pickMerged -join ',') -eq '1П загальний друк.pdf,1П загальний.pdf' -or ($pickMerged -join ',') -eq '1П загальний.pdf,1П загальний друк.pdf') "merge.exe --only 1П builds the combined files of 1П alone (found: $($pickMerged -join ', '))"
+}
 
 # Old project drawings (examples\old\*.dwg, real drawings kept out of git): the марка alone in the
 # name cell, Аркушів spelled with a Latin i and its number after it in the same row, no шар заливки,
@@ -406,6 +416,8 @@ $dateLisp
 3300,1000
 3600,1000
 (report)
+(setq r1 (car (car (pa:read-drawing))) f1 (pa:get 'frame r1) mid1 (list (/ (+ (car f1) (caddr f1)) 2.0) (/ (+ (cadr f1) (cadddr f1)) 2.0)))
+(princ (strcat "\nPASTED-AT=" (vl-princ-to-string (list (equal (pdfall:frame-at mid1) f1) (pdfall:frame-at '(-1000000.0 -1000000.0)) (= (pdfall:marka-at mid1) (pa:get 'marka r1)))) "|"))
 (decoy)
 PDFNUM
 (slant)
@@ -420,14 +432,15 @@ PDFALL
 (princ (strcat "\nHELPERS=" (vl-princ-to-string (list (pa:bad-char "1/2П") (pa:bad-char "К1") (pa:bad-char "Х1:А") (pa:pad 3) (pa:pad 12) (pa:lower "Загальний ДРУК") (pa:file-safe "1/2П:") (pa:title-name '("ДВНЗ" "\"ПДАБА\"")) (pa:title-name '("\""))))))
 (princ (strcat "\nSHOWN=" (if (pa:console-p) "console" "full") " " (pa:shown-folder "C:\\x" '("1ЧП")) " " (pa:shown-folder "C:\\x" '("1ЧП" "К1"))))
 (princ (strcat "\nCANCELS=" (vl-princ-to-string (mapcar 'pa:cancelled-p (list "Function cancelled" "Функция прервана" (vl-catch-all-error-message (vl-catch-all-apply 'exit nil)) "bad argument type: numberp: nil")))))
-;; a марка that Windows can't use in a file name stops PDFALL before it plots anything
-(tpaste "PDFLIST" "1/2П" 1 "PDFALL_list_spdbv_A3l.dwg")
+;; a марка that Windows can't use in a file name stops PDFALL before it plots anything (a / is
+;; allowed and becomes _, a : is not)
+(tpaste "PDFLIST" "1:2П" 1 "PDFALL_list_spdbv_A3l.dwg")
 5000,1000
 PDFALL
 Ні
 (princ "\nREFUSED-FORCE")
 ;; with 4 листи whose name text was deleted and a лист copied together with its numbers as well, plot
-;; anyway: 1/2П becomes 1_2П, the copy is named by its position, the first two листи after their
+;; anyway: 1:2П becomes 1_2П, the copy is named by its position, the first two листи after their
 ;; organisation cells, and the other two, both Аркуш 1, Без_марки_01 and Без_марки_02
 (tpaste "PDFLIST" "Х9" 4 "PDFALL_list_spdbv_A3l.dwg")
 7000,1000
@@ -436,7 +449,7 @@ PDFALL
 8500,1000
 (defun org-text (r s / p)
   (setq p (list (- (car (pa:get 'ur r)) 30.0) (+ (cadr (pa:get 'll r)) 15.0) 0.0))
-  (entmake (list '(0 . "TEXT") (cons 10 p) (cons 11 p) '(72 . 1) '(40 . 3.5) (cons 1 s))))
+  (entmake (list '(0 . "TEXT") '(8 . "0") (cons 10 p) (cons 11 p) '(72 . 1) '(40 . 3.5) (cons 1 s))))
 (foreach r (car (pa:read-drawing))
   (if (= (pa:get 'marka r) "Х9")
     (progn
@@ -462,6 +475,7 @@ $plog = Invoke-Acad 'paste' $pasteScr $null
 Check ($plog -match 'END-OF-TEST') 'the paste script ran to the end'
 Check ($plog -match 'PLACED=2[\s\S]*PLACED=1[\s\S]*PLACED=2') 'PDFLIST and PDFSPEC pasted 2, 1 and 2 рамки'
 Check ($plog -match 'FRAMES=5') 'PDFALL finds all 5 pasted рамки'
+Check ($plog -match '(?m)^PASTED-AT=\(T nil T\)\|') 'pdfall:frame-at and pdfall:marka-at give the рамка and марка a point is in, nil outside every рамка'
 Check ($plog -match 'NAME=Джгут 1ЧП' -and $plog -match 'NAME=Джгут К1') 'the марка was written into the name cells as typed'
 Check ($plog -notmatch 'NAME=Джгут МАРКА') 'no name cell still says МАРКА'
 Check ($plog -match 'CLAYER=0') 'the current layer was put back'
@@ -478,7 +492,7 @@ Check ($plog -match 'HELPERS=\(/ nil : 03 12 загальний друк 1_2П_ 
 Check ($plog -match 'SHOWN=console C:\\x\\1ЧП C:\\x(\s|"|$)') 'after plotting PDFALL shows the марка''s folder, or all of them when there are several; not in the console AutoCAD'
 Check ($plog -match 'CANCELS=\(T T T nil\)') 'Esc in English or Russian and (exit) are not reported as errors, a real error is'
 $beforeForce, $afterForce = $plog -split 'REFUSED-FORCE', 2
-Check ($beforeForce -match "1/2П: у марці є символ '/'" -and ([regex]::Matches($beforeForce, 'PDFALL: \d+ PDF у')).Count -eq 1) 'a марка with a character Windows forbids in file names stops PDFALL before it plots, when the user says no'
+Check ($beforeForce -match "1:2П: у марці є символ ':'" -and ([regex]::Matches($beforeForce, 'PDFALL: \d+ PDF у')).Count -eq 1) 'a марка with a character Windows forbids in file names stops PDFALL before it plots, when the user says no'
 $pasted1 = Join-Path $pasteDir 'exported files\1ЧП'
 $pastedOut = Join-Path $pasteDir 'exported files'
 Check ($afterForce -match 'Аркуш 1 стоїть на кількох' -and $afterForce -match 'PDFALL друкує попри проблеми' -and $afterForce -match 'PDFALL: 17 PDF у' -and
@@ -488,7 +502,7 @@ $orgNames = '1ДВНЗ_ПДАБА', 'ДВНЗ_ПДАБА', 'Без_марки_01
 Check ($afterForce -match 'рамку без марки надруковано як «1ДВНЗ_ПДАБА»' -and $afterForce -match 'рамку без марки надруковано як «Без_марки_02»' -and
        @($orgNames | Where-Object { -not (Test-Path (Join-Path $pastedOut "$_\$_ лист 01.pdf")) -or -not (Test-Path (Join-Path $pastedOut "$_\$_ лист 01 без заливки.pdf")) }).Count -eq 0 -and
        -not (Test-Path (Join-Path $pastedOut 'Без_марки'))) 'plotting anyway plots рамки without a марка in a folder each: by organisation cell, else Без_марки_01, _02 when both are Аркуш 1'
-Check ($afterForce -match '1/2П: надруковано як «1_2П»' -and (Test-Path (Join-Path $pastedOut '1_2П\1_2П лист 01.pdf'))) 'plotting anyway plots a марка with a forbidden character with _ in its place'
+Check ($afterForce -match '1:2П: надруковано як «1_2П»' -and (Test-Path (Join-Path $pastedOut '1_2П\1_2П лист 01.pdf'))) 'plotting anyway plots a марка with a forbidden character with _ in its place'
 Check ($plog -match 'DATES=5/5 DATE-WARNINGS=0 LEFT=0') 'the date goes in the Дата cell of all 5 pasted рамки at 2 mm, centred, and comes out again'
 $today = Get-Date -Format 'dd.MM.yy'
 Check ($plog -match "TODAY=$([regex]::Escape($today))\|") "the date reads dd.mm.yy ($today)"
@@ -571,6 +585,9 @@ PDFNUM
 (princ (strcat "\nREMEMBERED=" (pa:last-marka)))
 (pa:set-setting "Prefix" "custom") (pa:set-setting "PrefixText" "Джгут {1}\\") (pa:set-setting "Line2" "none")
 (princ (strcat "\nESCAPED=" (pa:name-text "list" "Х2")))
+;; PDFALL reads a марка without a digit (Лорем) by the prefix in the settings, as the user who
+;; drew it has them
+(pa:set-setting "PrefixText" "Кабель живлення")
 (command "_.-LAYER" "_M" "Цвет" "")
 (command "_.SAVEAS" "2018" "$($formsDir -replace '\\', '/')/forms.dwg")
 PDFALL
@@ -748,16 +765,13 @@ Check ($afterDelete -match 'немає напису «Аркуш», тож но�
        $afterDelete -match 'немає напису «Аркуш» \(його видалили') 'PDFNUM and PDFALL say when the Аркуш and Аркушів labels were deleted, instead of offering to fill them'
 
 Write-Host 'Ribbon tab...'
-[Reflection.Assembly]::LoadFrom((Join-Path (Split-Path $Acad) 'AcCui.dll')) | Out-Null
-$cs = New-Object Autodesk.AutoCAD.Customization.CustomizationSection((Join-Path $Contents 'PDFALL.cuix'))
-$tab = @($cs.MenuGroup.RibbonRoot.RibbonTabSources)[0]
-$macros = @($cs.MenuGroup.MacroGroups | ForEach-Object { $_.MenuMacros })
-Check ($tab.Text -eq 'PDFALL' -and "$($tab.DefaultDisplay)" -eq 'AddToWorkspace') 'PDFALL.cuix has a PDFALL tab that AutoCAD adds by itself'
-Check (($macros | ForEach-Object { $_.macro.Command }) -join ',' -eq '^C^CPDFALL ,^C^CPDFNUM ,^C^CPDFLIST ,^C^CPDFSPEC ,^C^CPDFSETTINGS ') 'its buttons run PDFALL, PDFNUM, PDFLIST, PDFSPEC and PDFSETTINGS'
-$labels = @($cs.MenuGroup.RibbonRoot.RibbonPanelSources | ForEach-Object { $_.Items } | ForEach-Object { $_.Items } | ForEach-Object { $_.Text })
-Check (($labels -join '|') -eq 'Друк у PDF|Номери аркушів|Лист|Специфікація|Налаштування') "the buttons read in Ukrainian, not as command names (got $($labels -join ', '))"
-Check (@($macros | Where-Object { -not (Test-Path (Join-Path $Contents $_.macro.LargeImage)) }).Count -eq 0) 'every button image is in Contents'
+. (Join-Path $PSScriptRoot '..\..\common\ribbon.ps1')
+$rb = Read-Ribbon (Split-Path $Acad) (Join-Path $Contents 'PDFALL.cuix')
+Check ($rb.Tab -eq 'PDFALL' -and $rb.Display -eq 'AddToWorkspace') 'PDFALL.cuix has a PDFALL tab that AutoCAD adds by itself'
+Check ((@($rb.Commands) -join ',') -eq '^C^CPDFALL ,^C^CPDFNUM ,^C^CPDFLIST ,^C^CPDFSPEC ,^C^CPDFSETTINGS ') 'its buttons run PDFALL, PDFNUM, PDFLIST, PDFSPEC and PDFSETTINGS'
+Check ((@($rb.Labels) -join '|') -eq 'Друк у PDF|Номери аркушів|Лист|Специфікація|Налаштування') "the buttons read in Ukrainian, not as command names (got $(@($rb.Labels) -join ', '))"
+Check (@($rb.Images | Where-Object { -not (Test-Path (Join-Path $Contents $_)) }).Count -eq 0) 'every button image is in Contents'
 Check (@(Get-ChildItem $Contents -Filter 'PDFALL_*.dwg').Count -eq 28) 'the 28 рамка templates are in Contents'
 
-Write-Host "Logs: $out, $mergeOut"
+Write-Host "Logs: $Work"
 if ($failures) { Write-Host "FAILED: $($failures -join '; ')"; exit 1 } else { Write-Host 'All passed.' }
