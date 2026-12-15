@@ -6,8 +6,9 @@
 #   powershell -ExecutionPolicy Bypass -File src\make_parts.ps1
 param(
     [string]$Contents = (Join-Path $PSScriptRoot '..\dist\BPTOOLS.bundle\Contents'),
-    [string]$Acad = 'C:\Program Files\Autodesk\AutoCAD 2024'
+    [string]$Acad   # AutoCAD's folder; the newest installed if not given (..\..\common\find-acad.ps1)
 )
+if (-not $Acad) { $Acad = & (Join-Path $PSScriptRoot '..\..\common\find-acad.ps1') }
 $ErrorActionPreference = 'Stop'
 $Contents = (Resolve-Path $Contents).Path
 $parts = Join-Path $PSScriptRoot 'parts'

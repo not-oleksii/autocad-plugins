@@ -7,15 +7,16 @@
 # Each keeps the form as it is, without its placeholders, and gets МАРКА in its name cell, as wide and
 # high as the cell and centred in it (make_templates.lsp). It also writes src\lsp\62-previews.lsp, the
 # outline of every template for the settings dialog (docs/adr/0009).
-# The result is committed, so this only has to run when the forms change. It needs AutoCAD 2024 and a
+# The result is committed, so this only has to run when the forms change. It needs AutoCAD 2024 or newer and a
 # built dist\PDFALL.bundle (build.bat), whose reader finds each form's рамка.
 # Usage: powershell -ExecutionPolicy Bypass -File src\make_templates.ps1
 param(
     [string]$Formats = (Join-Path $PSScriptRoot '..\examples\formats'),
     [string]$Out = (Join-Path $PSScriptRoot 'templates'),
-    [string]$Acad = 'C:\Program Files\Autodesk\AutoCAD 2024\accoreconsole.exe',
+    [string]$Acad,   # accoreconsole.exe; the newest installed AutoCAD's if not given (..\..\common\find-acad.ps1)
     [int]$Seconds = 60
 )
+if (-not $Acad) { $Acad = Join-Path (& (Join-Path $PSScriptRoot '..\..\common\find-acad.ps1')) 'accoreconsole.exe' }
 $ErrorActionPreference = 'Stop'
 $lsp = Join-Path $PSScriptRoot '..\dist\PDFALL.bundle\Contents\pdfall.lsp'
 if (-not (Test-Path $lsp)) { throw "run build.bat first: $lsp is missing" }

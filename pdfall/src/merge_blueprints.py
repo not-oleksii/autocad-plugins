@@ -335,12 +335,15 @@ def load(part):
     if title.marka is None and any(looks(t) == looks(part.marka) for t in title.alone):
         title.marka = part.marka
     # A марка without a digit ("Лорем", "Пульт Лорем") is the name's first line without its prefix, or
-    # a word of a later line when a long prefix wrapped it there.
+    # a word of a later line when a long prefix wrapped it there. The prefix may be one set in PDFALL's
+    # settings ("Кабель живлення Лорем"), which this can't know, so a first line that ends with the
+    # file's марка confirms it.
     words = [w for line in title.name for w in line]
     first = digitless_marka(title.name[0]) if title.name else None
+    ends = ["_".join(title.name[0][i:]) for i in range(len(title.name[0]))] if title.name else []
     later = [w for line in title.name[1:] for w in line]
     if title.marka is None and words and words[0] not in LABELS:
-        if looks(first or "") == looks(part.marka) or any(looks(w) == looks(part.marka) for w in later):
+        if any(looks(m) == looks(part.marka) for m in [first or ""] + ends + later):
             title.marka = part.marka
         else:
             title.marka = first

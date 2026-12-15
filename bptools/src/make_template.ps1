@@ -5,8 +5,9 @@
 # build.bat runs it: powershell -File src\make_template.ps1 -Contents dist\BPTOOLS.bundle\Contents
 param(
     [Parameter(Mandatory = $true)][string]$Contents,
-    [string]$Acad = 'C:\Program Files\Autodesk\AutoCAD 2024'
+    [string]$Acad   # AutoCAD's folder; the newest installed if not given (..\..\common\find-acad.ps1)
 )
+if (-not $Acad) { $Acad = & (Join-Path $PSScriptRoot '..\..\common\find-acad.ps1') }
 $ErrorActionPreference = 'Stop'
 $Contents = (Resolve-Path $Contents).Path
 $base = Join-Path $Acad 'UserDataCache\en-us\Template\acadiso.dwt'

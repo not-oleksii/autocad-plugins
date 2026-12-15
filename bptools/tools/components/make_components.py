@@ -26,7 +26,17 @@ from ezdxf.math import Vec2
 SRC = Path(__file__).resolve().parents[2] / "src"
 OUT = SRC / "parts" / "components"
 CATALOG = SRC / "lsp" / "46-components.lsp"
-CORE = r"C:\Program Files\Autodesk\AutoCAD 2024\accoreconsole.exe"
+def _find_core():
+    """The newest AutoCAD 2024+ console, or the one in $PLUGINS_ACAD (as common/find-acad.ps1)."""
+    import glob, os, re
+    if os.environ.get("PLUGINS_ACAD"):
+        return os.path.join(os.environ["PLUGINS_ACAD"], "accoreconsole.exe")
+    dirs = [d for d in glob.glob(os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Autodesk", "AutoCAD 20*"))
+            if re.search(r"AutoCAD (20\d\d)$", d) and int(d[-4:]) >= 2024 and os.path.exists(os.path.join(d, "accoreconsole.exe"))]
+    return os.path.join(max(dirs), "accoreconsole.exe") if dirs else r"C:\Program Files\Autodesk\AutoCAD 2024\accoreconsole.exe"
+
+
+CORE = _find_core()
 WORK = Path(tempfile.gettempdir()) / "bptools-components"
 DASH = " — "
 PREVIEW = 400  # steps across a view's longer side in its preview

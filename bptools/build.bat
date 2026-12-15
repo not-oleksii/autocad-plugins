@@ -3,7 +3,7 @@ rem Builds dist\BPTOOLS.zip to give to colleagues: BPTOOLS.bundle (bptools.lsp, 
 rem BPTOOLS.dwt, the parts library made by src\make_parts.ps1 and tools\components, the ribbon tab, the guide) plus what every plugin's zip has: install.bat,
 rem uninstall.bat, the messages.json they read, the shared updater and the guide guide.html
 rem (..\common\package.ps1). The same files are left unzipped in dist\.
-rem Needs AutoCAD 2024, for the template and the ribbon.
+rem Needs AutoCAD 2024 or newer, for the template and the ribbon (..\common\find-acad.ps1 picks the newest).
 setlocal
 set SRC=%~dp0src
 set DIST=%~dp0dist
