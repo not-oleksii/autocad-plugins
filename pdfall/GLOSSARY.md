@@ -9,11 +9,11 @@ The code that names one blueprint set, such as 1ЖП, 1П, 2П, К1 or X1A1Р. E
 _Avoid_: blueprint, project, code
 
 **Лист**:
-One numbered drawing sheet of a марка, such as a Складальний кресленик. Usually A3 landscape, but it may be any A size from A0 to A5 in either orientation; what makes it a лист is its full title block (СКД, СПДБ or СПДБ «Вироби»), not its size. All листи of a марка are numbered together, whatever their size. The file is `<марка> лист NN.pdf`. A file with no number in its name is read as лист 1.
+One numbered drawing sheet of a марка, such as a Складальний кресленик. Usually A3 landscape, but it may be any A size from A0 to A5 in either orientation; what makes it a лист is its full title block (СКД, СПДБ or СПДБ «Вироби»), not its size. All листи of a марка are numbered together, whatever their size. The file is `<марка> лист NN.pdf`. A file with no number in its name is read as лист 1, unless merge.exe made it.
 _Avoid_: page, drawing
 
 **Без заливки**:
-The variant of a лист plotted with the шари заливки turned off, used for printing; which layers those are, each user chooses in PDFSETTINGS (ADR 0011). Every лист has one, even a лист with no fills, and in a drawing with no шар заливки it is the same as the filled лист.
+The variant of a лист plotted with the шари заливки turned off, used for printing; which layers those are, each user chooses in PDFSETTINGS (ADR 0011). Plotted only when the user wants the PDF для друку; then every лист has one, even a лист with no fills, and in a drawing with no шар заливки it is the same as the filled лист.
 _Avoid_: print version, no-fill, unfilled
 
 **Шар заливки**:
@@ -21,11 +21,11 @@ A layer that holds the colour fills of a лист, such as the coloured wires; a
 _Avoid_: colour layer, fill
 
 **Специфікація**:
-A numbered specification sheet of a марка, always A4 portrait, with the specification's shorter title block. It has only one variant, and that variant appears in both combined documents. A parts list drawn on a лист does not make it a специфікація.
+A numbered specification sheet of a марка, always A4 portrait, with the specification's shorter title block. It has only one variant, which is in the PDF марки and in the PDF для друку. A parts list drawn on a лист does not make it a специфікація.
 _Avoid_: spec, bill of materials
 
 **Текстовий документ**:
-A numbered page of a text document of a марка, A4 portrait, with the same title blocks as a специфікація (40 mm on the first page, 15 mm after) but no specification table. Numbered on its own, after the специфікації in both combined documents. The file is `<марка> текстовий документ NN.pdf`.
+A numbered page of a text document of a марка, A4 portrait, with the same title blocks as a специфікація (40 mm on the first page, 15 mm after) but no specification table. Numbered on its own, after the специфікації in the PDF марки. The file is `<марка> текстовий документ NN.pdf`.
 _Avoid_: text page, explanatory note
 
 **Рамка**:
@@ -56,13 +56,17 @@ _Avoid_: product word, title
 The title block cell that holds the date: in the Дата column, in the row below its head, or in the top row on a later аркуш of a специфікація. PDFALL writes the day of the export there in every PDF, as dd.mm.yy, without changing the drawing.
 _Avoid_: date field, date stamp
 
-**Загальний**:
-The combined document of a марка: every filled лист in order, followed by every специфікація and then every текстовий документ in order. Its file is `<марка> загальний.pdf`.
-_Avoid_: merged, combined, full set
+**Десятковий номер** (decimal number):
+The document's designation in the title block, such as 123.4.567.890 or АБВГ.123456.789: three or more groups with dots between. On a лист and a first аркуш it is in the cell over the name cell, on a later аркуш after the марка in the name cell. All рамки of a марка have the same one, but it may be missing. A document code after it (СБ) is not part of it.
+_Avoid_: part number, drawing number
 
-**Загальний друк**:
-The combined print document of a марка: every лист без заливки in order, followed by every специфікація and then every текстовий документ in order. Its file is `<марка> загальний друк.pdf`.
-_Avoid_: print set, merged print
+**PDF марки**:
+The one PDF PDFALL leaves for a марка: every filled лист in order, followed by every специфікація and then every текстовий документ in order. It and its folder are named `<марка>_<десятковий номер>`, or `<марка>` when there is no number. Before 2.0.0 it was `<марка> загальний.pdf`.
+_Avoid_: загальний, merged, combined, full set
+
+**PDF для друку**:
+The same document with every лист без заливки instead, made only when the user turns it on in PDFSETTINGS. Its file is `<марка>_<десятковий номер> друк.pdf`. Before 2.0.0 it was `<марка> загальний друк.pdf`.
+_Avoid_: загальний друк, print set, merged print
 
 **Джгут**:
 The cable assembly that one марка describes: its wires, their connectors and heat-shrinks. Hence the prefix «Джгут» in the name cell.

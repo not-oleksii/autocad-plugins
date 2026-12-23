@@ -9,7 +9,7 @@ src\lsp\*.lsp             the PDFALL, PDFNUM, PDFLIST, PDFSPEC and PDFSETTINGS c
 src\messages.json         every text the commands, merge.exe and the ribbon show or look for
 src\plugin.json           PDFALL's name, LISP prefix (pa) and debug command, for the shared build, and the plugin its
                           install offers (BPTOOLS, with its description in messages.json as suggest.bptools)
-src\merge_blueprints.py   builds загальний and загальний друк (shipped as merge.exe)
+src\merge_blueprints.py   builds the one PDF of each марка, and the one for printing (shipped as merge.exe)
 src\PDFALL.pc3            the PDF printer without the viewer
 src\PackageContents.xml   tells AutoCAD how to load the bundle
 src\ribbon.ps1            builds PDFALL.cuix (the ribbon tab) and its icons with ..\common\ribbon.ps1
@@ -51,7 +51,7 @@ release.ps1               what release.ps1 runs
 00-settings.lsp           version, settings, *pdfall-home*   (opens the joined file)
                           <- messages.json goes here, as *pa-messages*, *pa-labels* and *pa-files*
 common: 10-text.lsp       pa:msg, pa:label, pa:file and the string helpers
-10-text.lsp               the марка helpers: pa:marka-p, pa:marka-error, pa:cyr, pa:title-name
+10-text.lsp               the марка helpers: pa:marka-p, pa:marka-error, pa:cyr, pa:title-name, pa:decimal
 common: 12-log.lsp        the debug log (pa:log) and c:PDFDEBUG
 common: 14-settings.lsp   pa:setting, pa:set-setting
 common: 16-dialog.lsp     writing and opening DCL dialogs, and the ■/□ lists
@@ -82,7 +82,7 @@ Every Ukrainian word the user sees or PDFALL looks for is in `src\messages.json`
 
 - `messages`: what the user reads. Free to edit; `{name}` is filled in by the program.
 - `labels`: words read from title blocks (`Аркуш`, `Аркушів`, `Арк.`, the `МАРКА` placeholder, ...). Changing one stops PDFALL from reading drawings that use the old word.
-- `files`: the words of the PDF names (`лист`, `без заливки`, `загальний друк`, ...), all in lower case ([ADR 0006](docs/adr/0006-one-file-name-pattern.md)). PDFALL writes them and merge.exe reads them, so changing one makes PDFs already exported unrecognisable.
+- `files`: the words of the PDF names (`лист`, `без заливки`, `друк`, ...; `загальний` and `загальний друк` are only read, from earlier versions), all in lower case ([ADR 0006](docs/adr/0006-one-file-name-pattern.md), [ADR 0014](docs/adr/0014-one-pdf-named-after-the-decimal-number.md)). PDFALL writes them and merge.exe reads them, so changing one makes PDFs already exported unrecognisable.
 
 The code reads them with `pa:msg`/`pa:label`/`pa:file` in LISP, `msg`/`label`/`file_word` in merge_blueprints.py and `Msg` in the installer, the updater and ribbon.ps1, always with a literal key. `build.bat` runs `..\common\build_lisp.py` first, which fails the build when:
 
@@ -97,7 +97,7 @@ A key no code uses is only a warning. `program.merge` is how the installer names
 
 Settings live in `src\lsp\00-settings.lsp`, which also opens the installed `pdfall.lsp`. `*pdfall-fill-layers*` are the шари заливки a user starts with; each user then chooses their own in PDFSETTINGS ([ADR 0011](docs/adr/0011-choose-the-fill-layers.md)). `*pdfall-text-layer*` («Написи») is where PDFALL offers to move texts, dimensions, tables and pictures it finds on them ([ADR 0013](docs/adr/0013-move-texts-off-the-fill-layers.md)). `*pdfall-sizes*` are the sheet sizes a рамка may have, and `*pdfall-paper*` the pattern of their paper's canonical name, which AutoCAD doesn't translate; never replace it with the names the Plot dialog shows ([ADR 0008](docs/adr/0008-read-old-drawings.md), [ADR 0009](docs/adr/0009-every-a-size-and-settings-for-pasting.md)). `*pdfall-cancel-words*` is how AutoCAD words Esc in languages other than English (Russian: «Функция прервана»); if Esc in some other language prints `Помилка <команда>: …`, add that wording there.
 
-Exporting has no settings for colleagues: PDFALL recognises every form and the old title block by itself (ADR 0008, 0009), so a drawing that differs in a new way needs a change to the reader, `src\lsp\20-reader.lsp`, and a drawing for `examples\old`. Colleagues' settings (PDFSETTINGS, `55-settings.lsp`) only choose what PDFLIST pastes (a лист or a текстовий документ), the марка it offers, and what goes in the name cell; they are kept per user with `setenv` (`PDFALL_Paste`, `PDFALL_Marka`, `PDFALL_Prefix`, ...). The dialog is the one thing the tests can't run: check it by hand in AutoCAD after changing `65-dialog.lsp`.
+Exporting has two settings for colleagues, both off at first: keep the PDF of every аркуш, and make the PDF for printing without fills ([ADR 0014](docs/adr/0014-one-pdf-named-after-the-decimal-number.md)). For reading a drawing there are none: PDFALL recognises every form and the old title block by itself (ADR 0008, 0009), so a drawing that differs in a new way needs a change to the reader, `src\lsp\20-reader.lsp`, and a drawing for `examples\old`. Their other settings (PDFSETTINGS, `55-settings.lsp`) choose what PDFLIST pastes (a лист or a текстовий документ), the марка it offers, and what goes in the name cell; they are kept per user with `setenv` (`PDFALL_Paste`, `PDFALL_Marka`, `PDFALL_Prefix`, ...). The dialog is the one thing the tests can't run: check it by hand in AutoCAD after changing `65-dialog.lsp`.
 
 ## Templates
 

@@ -4,6 +4,8 @@
 ;;; merge.exe. When the check finds problems, the user may plot anyway: the рамки are then numbered
 ;;; in the file names as PDFNUM would number them, and a рамка without a марка is named after its
 ;;; organisation cell, or Без_марки.
+;;; The PDF of a марка and its folder are named after the марка and its десятковий номер
+;;; (docs/adr/0014).
 ;;; Defines c:PDFALL; nothing here is called from the other files.
 ;;; Paper sizes, A4 листи and old drawings: docs/adr/0008-read-old-drawings.md; every A size and
 ;;; текстові документи: docs/adr/0009-every-a-size-and-settings-for-pasting.md.
@@ -51,7 +53,34 @@
                r))))
   (vl-sort items '(lambda (a b) (< (cond ((pa:get 'sheet a)) (0)) (cond ((pa:get 'sheet b)) (0))))))
 
+(defun pa:decimal-of (items)
+  ;; The десятковий номер of a марка: the first one its рамки, in order, have; nil when none has.
+  (vl-some '(lambda (r) (pa:get 'decimal r)) items))
+
+(defun pa:check-decimal (marka items / d without)
+  ;; Every рамка of a марка has the same десятковий номер: another one is an error, none a warning.
+  (if (setq d (pa:decimal-of items))
+    (progn
+      (foreach r items
+        (cond
+          ((null (pa:get 'decimal r)) (setq without (cons r without)))
+          ((/= (pa:cyr (pa:get 'decimal r)) (pa:cyr d))
+           (pa:err (pa:msg "check.decimal-differs" (list "marka" marka "decimal" (pa:get 'decimal r) "first" d)) r))))
+      (if without
+        (pa:warn (pa:msg "check.decimal-missing"
+                         (list "marka" marka "decimal" d "n" (length without) "where" (pa:where (last without)))))))))
+
 ;;; ---- Files ------------------------------------------------------------------
+
+(defun pa:product (marka items)
+  ;; What the folder of a марка and all its PDFs are named after: 1ЧП_123.4.567.890, or 1ЧП when none
+  ;; of its рамки, items, has a десятковий номер.
+  (strcat (pa:file-safe marka)
+          (if (pa:decimal-of items) (strcat "_" (pa:file-safe (pa:decimal-of items))) "")))
+
+(defun pa:all-of (marka records)
+  ;; The records of a марка, every kind, in the order they are plotted.
+  (apply 'append (mapcar '(lambda (k) (pa:of marka k records)) *pa-kinds*)))
 
 (defun pa:slash-safe (m)
   ;; The марка with each / written as _, as its folder and files have it: 1/2П is 1_2П.
@@ -61,22 +90,25 @@
   ;; The word of a kind in the PDF names.
   (cond ((= kind "list") (pa:file "sheet")) ((= kind "spec") (pa:file "spec")) ((pa:file "text"))))
 
-(defun pa:file-name (marka r unfilled)
-  ;; <марка> лист NN.pdf, <марка> лист NN без заливки.pdf, <марка> специфікація NN.pdf or
-  ;; <марка> текстовий документ NN.pdf
-  (strcat (pa:file-safe marka) " " (pa:kind-file (pa:get 'kind r)) " " (pa:pad (pa:get 'sheet r))
+(defun pa:file-name (name r unfilled)
+  ;; <name> лист NN.pdf, <name> лист NN без заливки.pdf, <name> специфікація NN.pdf or
+  ;; <name> текстовий документ NN.pdf, name being the марка's as pa:product gives it
+  (strcat name " " (pa:kind-file (pa:get 'kind r)) " " (pa:pad (pa:get 'sheet r))
           (if unfilled (strcat " " (pa:file "unfilled")) "")
           ".pdf"))
 
 (defun pa:ours-p (name marka / w)
-  ;; True for the PDFs PDFALL and merge.exe write for this марка, also under the names of earlier
-  ;; versions (Загальний, лист 1, специфікація лист 1), so a new run clears them away.
-  (if (and (wcmatch (strcase name) "*.PDF")
+  ;; True for the PDFs PDFALL and merge.exe write for this марка (as pa:product names it), also under
+  ;; the names of earlier versions (Загальний, лист 1, специфікація лист 1), so a new run clears them.
+  (if (= (strcase name) (strcase (strcat marka ".pdf")))
+   T
+   (if (and (wcmatch (strcase name) "*.PDF")
            (> (strlen name) (+ (strlen marka) 5))
            (= (substr name 1 (1+ (strlen marka))) (strcat marka " ")))
     (progn
       (setq w (mapcar 'pa:lower (pa:words (substr name (+ 2 (strlen marka)) (- (strlen name) (strlen marka) 5)))))
-      (or (equal w (pa:words (pa:file "general")))
+      (or (equal w (pa:words (pa:file "print")))
+          (equal w (pa:words (pa:file "general")))
           (equal w (pa:words (pa:file "general-print")))
           (and (= (car w) (pa:file "sheet")) (pa:digits-p (cadr w))
                (or (null (cddr w)) (equal (cddr w) (pa:words (pa:file "unfilled")))))
@@ -84,7 +116,7 @@
                (setq w (if (= (cadr w) (pa:file "sheet")) (cddr w) (cdr w)))
                (pa:digits-p (car w)) (null (cdr w)))
           (and (equal (reverse (cdr (reverse w))) (pa:words (pa:file "text")))
-               (pa:digits-p (last w)))))))
+               (pa:digits-p (last w))))))))
 
 (defun pa:escape (s / out)
   ;; s with wildcard characters escaped for ssget and wcmatch.
@@ -150,7 +182,7 @@
   (reverse out))
 
 ;; What a шар заливки should never hold: a лист без заливки is plotted with it off, so all of these
-;; would be missing from it and from загальний друк.
+;; would be missing from it and from the PDF for printing.
 (setq *pa-not-fills* "TEXT,MTEXT,MULTILEADER,LEADER,DIMENSION,ACAD_TABLE,IMAGE,TOLERANCE")
 
 (defun pa:anchor (e / d)
@@ -314,13 +346,18 @@
   (= yes (getkword (strcat "\n\n" (pa:msg "pdfall.force-ask" (list "yes" yes "no" no))))))
 
 (defun pa:run (/ hidden yes no ans r drawing records markas all-markas groups base dir files locked e renamed
-                 shown shown-glued)
+                 shown shown-glued keep-sheets want-print names all-names old name merging)
   (if (= 0 (getvar "DWGTITLED"))
     (progn (princ (strcat "\n" (pa:msg "pdfall.unsaved" nil))) (exit)))
 
+  ;; What to make besides the one PDF of each марка (docs/adr/0014).
+  (setq keep-sheets (= (pa:setting "Sheets") "1")
+        want-print (= (pa:setting "Print") "1"))
+
   ;; None of the шари заливки chosen is in the drawing: the user ticks the right ones first. Without
-  ;; a dialog (as in the console AutoCAD of the tests) PDFALL goes on and warns below.
-  (if (and (null fills) (setq ans (pa:settings-dialog 'fills)))
+  ;; a dialog (as in the console AutoCAD of the tests) PDFALL goes on and warns below. Only the PDF
+  ;; for printing needs them.
+  (if (and want-print (null fills) (setq ans (pa:settings-dialog 'fills)))
     (if (= ans 0)
       (progn (princ (strcat "\n" (pa:msg "pdfall.cancelled" nil))) (exit))
       (setq fills (pa:fill-layers (pa:fill-names)))))
@@ -330,7 +367,8 @@
   (setq drawing (pa:read-drawing)
         records (car drawing)
         markas (pa:markas records)
-        all-markas markas)
+        all-markas markas
+        all-names (mapcar '(lambda (m) (pa:product m (pa:all-of m records))) markas))
   ;; With two марки or more the user picks which to plot (docs/adr/0012). The rest is then left
   ;; alone, checks and PDFs, and so are рамки without a марка, which belong to none of the ticked.
   (if (and (cdr markas) (setq ans (pa:pick-dialog markas records)))
@@ -369,9 +407,10 @@
   (foreach m markas
     (setq groups (cons (cons m (mapcar '(lambda (k) (pa:check m k (pa:of m k records))) *pa-kinds*)) groups)))
   (setq groups (reverse groups))
+  (foreach g groups (pa:check-decimal (car g) (apply 'append (cdr g))))
 
   ;; Old drawings have no шар заливки: their листи без заливки come out the same as the filled ones.
-  (if (null fills)
+  (if (and want-print (null fills))
     (pa:warn (pa:msg "pdfall.no-fill-layer" nil)))
   ;; A рамка a few millimetres off its size, as in old drawings, is plotted at 1:1 all the same.
   (foreach r records
@@ -405,19 +444,23 @@
       (if (/= ans yes) (progn (princ (strcat "\n" (pa:msg "pdfall.nothing-plotted" nil))) (exit)))))
 
   ;; Texts, dimensions and the like on a шар заливки would be missing from the листи без заливки.
-  (pa:ask-fill-content records)
+  (if want-print (pa:ask-fill-content records))
 
   (if (/= 0 (getvar "DBMOD")) (command "_.QSAVE"))
 
-  ;; Folders, and the old PDFs of every марка plotted now.
-  (setq base (strcat (getvar "DWGPREFIX") (pa:file "folder")))
+  ;; Folders, and the old PDFs of every марка plotted now: also those in the folder it had before its
+  ;; десятковий номер was in the name, which merge.exe then removes if nothing else is in it.
+  (setq base (strcat (getvar "DWGPREFIX") (pa:file "folder"))
+        names (mapcar '(lambda (g) (pa:product (car g) (apply 'append (cdr g)))) groups))
   (vl-mkdir base)
-  (foreach m markas
-    (setq dir (strcat base "\\" (pa:file-safe m)))
-    (vl-mkdir dir)
-    (foreach name (vl-directory-files dir "*.pdf" 1)
-      (if (pa:ours-p name (pa:file-safe m))
-        (setq files (cons (strcat dir "\\" name) files)))))
+  (foreach g groups
+    (setq name (pa:product (car g) (apply 'append (cdr g))))
+    (vl-mkdir (strcat base "\\" name))
+    (foreach n (if (member (pa:file-safe (car g)) (append names all-names)) (list name) (list name (pa:file-safe (car g))))
+      (setq dir (strcat base "\\" n))
+      (if (and (/= n name) (vl-file-directory-p dir)) (setq old (cons dir old)))
+      (foreach f (vl-directory-files dir "*.pdf" 1)
+        (if (pa:ours-p f n) (setq files (cons (strcat dir "\\" f) files))))))
   (foreach path files
     (if (setq e (open path "a")) (close e) (setq locked (cons path locked))))
   (if locked
@@ -427,10 +470,10 @@
       (exit)))
   (foreach path files (vl-file-delete path))
   (foreach name (vl-directory-files base nil -1)
-    (if (not (member name (append '("." "..") (mapcar 'pa:file-safe all-markas))))
+    (if (not (member name (append '("." "..") names all-names (mapcar 'pa:file-safe all-markas))))
       (pa:warn (pa:msg "pdfall.not-a-marka" (list "folder" (pa:file "folder") "name" name)))))
 
-  ;; Plot: everything with the шар заливки on, then every лист again with it off.
+  ;; Plot: everything with the шар заливки on, then, for printing, every лист again with it off.
   (setq sysvars (append sysvars (mapcar '(lambda (v) (cons v (getvar v))) '("BACKGROUNDPLOT" "OSMODE"))))
   (setvar "BACKGROUNDPLOT" 0)
   (setvar "OSMODE" 0)
@@ -440,48 +483,60 @@
   (princ (strcat "\n\n" (pa:msg "pdfall.plotting" nil)))
   (pa:date-add records)
   (pa:set-fill T)
-  (foreach g groups
-    (foreach items (cdr g)
-      (foreach r items (pa:plot r (strcat base "\\" (pa:file-safe (car g)) "\\" (pa:file-name (car g) r nil))))))
-  (pa:set-fill nil)
-  (foreach g groups
-    (foreach r (cadr g) (pa:plot r (strcat base "\\" (pa:file-safe (car g)) "\\" (pa:file-name (car g) r T)))))
+  (mapcar '(lambda (g name)
+             (foreach items (cdr g)
+               (foreach r items (pa:plot r (strcat base "\\" name "\\" (pa:file-name name r nil))))))
+          groups names)
+  (if want-print
+    (progn
+      (pa:set-fill nil)
+      (mapcar '(lambda (g name)
+                 (foreach r (cadr g) (pa:plot r (strcat base "\\" name "\\" (pa:file-name name r T)))))
+              groups names)))
   (pa:date-remove)
   (pa:restore)
 
-  (princ (strcat "\n\n" (pa:msg "pdfall.plotted" (list "n" plotted "folder" base))))
+  (setq merging (and (not (pa:console-p)) *pdfall-merge* (findfile *pdfall-merge*)))
+  (princ (strcat "\n\n" (if (and merging (not keep-sheets))
+                           (pa:msg "pdfall.plotted-sheets" (list "n" plotted))
+                           (pa:msg "pdfall.plotted" (list "n" plotted "folder" base)))))
   (if errors (pa:report-errors (pa:msg "pdfall.not-plotted" nil)))
   (pa:report-warnings)
   ;; The folder to show once it is done: the марка's own when there is one, else all of them. Nobody
   ;; watches the console AutoCAD the tests run in, so it shows nothing.
-  (setq shown (if (and (> plotted 0) (not (pa:console-p))) (pa:shown-folder base markas)))
+  (setq shown (if (and (> plotted 0) (not (pa:console-p))) (pa:shown-folder base names)))
   (pa:log (list "pdfall: folder to open" shown))
   (cond
     ((pa:console-p) (pa:log "pdfall: console AutoCAD, merge.exe not started"))
-    ((and *pdfall-merge* (findfile *pdfall-merge*))
+    (merging
      (princ (strcat "\n" (pa:msg "pdfall.merging" nil)))
      (pa:log (list "pdfall: merging" base))
      (startapp "cmd.exe" (strcat "/c \"\"" *pdfall-merge* "\" "
-                                 (pa:merge-args base (if (/= (length markas) (length all-markas)) markas) forced shown)
+                                 (pa:merge-args base names forced (or keep-sheets errors) old shown)
                                  "\"")))
     (T
      (if *pdfall-merge* (princ (strcat "\n! " (pa:msg "pdfall.no-merge" (list "path" *pdfall-merge*)))))
      (if shown (startapp "explorer.exe" (strcat "\"" shown "\""))))))
 
-(defun pa:merge-args (base only forced shown)
+(defun pa:merge-args (base names forced keep old shown)
   ;; merge.exe's arguments after a run that plotted into base:
-  ;; --only, once per марка, when only some of the drawing's марки were picked, so the combined files
-  ;;   of the others stay as they are;
+  ;; --only, once per марка plotted (its folder's name), so the folders of others, of this drawing or
+  ;;   of another one next to it, stay as they are;
+  ;; --tidy, unless keep: the PDF of every аркуш is deleted once it is in the combined one. Kept when
+  ;;   the user wants them, or when some аркуш could not be plotted, so nothing is lost;
+  ;; --old, once per folder a марка had before its десятковий номер was in the name: removed if empty;
   ;; --force: the user already chose to go on despite the numbers, so merge.exe needn't ask again;
   ;; --open: merge.exe opens the folder once the combined files are in it.
   (strcat "\"" base "\""
-          (apply 'strcat (mapcar '(lambda (m) (strcat " --only \"" (pa:file-safe m) "\"")) only))
+          (apply 'strcat (mapcar '(lambda (m) (strcat " --only \"" m "\"")) names))
+          (if keep "" " --tidy")
+          (apply 'strcat (mapcar '(lambda (d) (strcat " --old \"" d "\"")) old))
           (if forced " --force" "")
           (if shown (strcat " --open \"" shown "\"") "")))
 
-(defun pa:shown-folder (base markas)
+(defun pa:shown-folder (base names)
   ;; The folder PDFALL opens after a run: the марка's folder when one марка was plotted, else base.
-  (if (= (length markas) 1) (strcat base "\\" (pa:file-safe (car markas))) base))
+  (if (= (length names) 1) (strcat base "\\" (car names)) base))
 
 (defun pa:console-p ()
   ;; Whether this is the console AutoCAD (accoreconsole), which can't start programs: it has no

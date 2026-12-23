@@ -4,6 +4,7 @@
 ;;;   pa:marka-p pa:marka-error  whether a word looks like a марка, and why it can't be one
 ;;;   pa:cyr           Latin lookalike letters turned into Cyrillic, to compare title-block texts
 ;;;   pa:title-name    words as one word that can name a folder and its files
+;;;   pa:decimal       a word as a десятковий номер, or nil when it isn't one (docs/adr/0014)
 
 (defun pa:cyr (s)
   ;; Latin letters that look identical to Cyrillic ones, turned into the Cyrillic letter.
@@ -19,6 +20,23 @@
       (while (vl-string-search "__" s) (setq s (vl-string-subst "_" "__" s)))
       (setq s (vl-string-trim "_" s))
       (if (/= s "") s))))
+
+(defun pa:decimal (s / n groups)
+  ;; s as a десятковий номер (123.4.567.890, АБВГ.123456.789), or nil: three groups or more of letters
+  ;; and digits with dots between, one of them with three digits or more, so a version (V.1.2) isn't
+  ;; one, nor is a date. The letters of a document code after it (АБВГ.123456.789СБ) are left out: the
+  ;; лист has them and the специфікація doesn't. merge_blueprints.py has the same rule.
+  (setq n (strlen s))
+  (while (and (> n 0) (pa:letter-p (ascii (substr s n 1)))) (setq n (1- n)))
+  (setq s (substr s 1 n) groups (pa:split s "."))
+  (if (and (cddr groups)
+           (pa:digits-p (substr s n 1))
+           (vl-every '(lambda (g) (and (/= g "")
+                                       (vl-every '(lambda (c) (or (pa:digit-p c) (pa:letter-p c) (= c 45))) (vl-string->list g))))
+                     groups)
+           (vl-some '(lambda (g) (> (length (vl-remove-if-not 'pa:digit-p (vl-string->list g))) 2)) groups)
+           (not (pa:date-p s)))
+    s))
 
 (defun pa:marka-p (s / codes)
   ;; Whether s looks like the usual марка, with a letter and a digit (1ЧП, К2, Х1А1Р), which the

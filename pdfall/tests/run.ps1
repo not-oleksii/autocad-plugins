@@ -7,8 +7,9 @@
 #   3. in an empty drawing: PDFLIST and PDFSPEC paste рамки, PDFNUM numbers them and PDFALL plots them;
 #   4. in another: every one of the 28 templates pasted, with each choice of name-cell text, then
 #      PDFNUM, PDFALL (each PDF on paper of its рамка's size) and merge.exe;
-#   5. the шари заливки chosen in the settings, an xref's among them;
-#   6. the ribbon tab.
+#   5. рамки with a десятковий номер, with the settings as they are installed: one PDF per марка;
+#   6. the шари заливки chosen in the settings, an xref's among them;
+#   7. the ribbon tab.
 # Usage: powershell -ExecutionPolicy Bypass -File tests\run.ps1   (run build.bat first)
 param(
     [string]$Contents = (Join-Path $PSScriptRoot '..\dist\PDFALL.bundle\Contents'),
@@ -21,6 +22,10 @@ $iso = Join-Path (Split-Path $Acad) 'UserDataCache\en-us\Template\acadiso.dwt'
 $ErrorActionPreference = 'Stop'
 $Contents = (Resolve-Path $Contents).Path
 $failures = @()
+# The combined PDFs under $Path: <folder>.pdf and <folder> друк.pdf.
+function Get-Combined($Path) {
+    @(Get-ChildItem $Path -Recurse -Filter '*.pdf' | Where-Object { $_.BaseName -eq $_.Directory.Name -or $_.BaseName -eq "$($_.Directory.Name) друк" })
+}
 function Check($ok, $what) {
     if ($ok) { Write-Host "  ok    $what" } else { Write-Host "  FAIL  $what"; $script:failures += $what }
 }
@@ -92,6 +97,7 @@ $scr = @"
 (setq *pdfall-home* "$($Contents -replace '\\', '\\')")
 (load "$c/pdfall.lsp")
 (foreach s *pa-setting-defaults* (pa:set-setting (car s) (cdr s)))
+(pa:set-setting "Print" "1")
 (setq *pdfall-merge* nil)
 $dateLisp
 ;; Counts the рамки that have the day's date while they are plotted.
@@ -147,18 +153,17 @@ $m = Start-Process (Join-Path $Contents 'merge.exe') -ArgumentList "`"$exported`
     -RedirectStandardOutput $mergeOut -PassThru -NoNewWindow
 $null = $m.Handle
 if (-not $m.WaitForExit(120000)) { $m.Kill(); $script:failures += 'merge.exe timed out' }
-$merged = @(Get-ChildItem $exported -Recurse -Filter '*загальний*.pdf')
+$merged = Get-Combined $exported
 $markas = @(Get-ChildItem $exported -Directory)
 Check ($m.ExitCode -eq 0) "merge.exe exit code 0 (got $($m.ExitCode))"
 $mergeLog = Get-Content $mergeOut -Raw -Encoding UTF8
 Check ($mergeLog -notmatch 'Не вдалося звірити') 'merge.exe reads every Аркуш back from the PDFs'
-Check ($merged.Count -eq 2 * $markas.Count) "загальний and загальний друк for each of $($markas.Count) марки (found $($merged.Count))"
-Check (@($merged | Where-Object { $_.Name -cmatch ' загальний( друк)?\.pdf$' }).Count -eq $merged.Count) 'every merged file is named in lower case'
+Check ($merged.Count -eq 2 * $markas.Count) "<марка>.pdf and <марка> друк.pdf for each of $($markas.Count) марки (found $($merged.Count))"
 
 # A folder of PDFs under the names of earlier versions: merge.exe offers to rename them (answer y).
 $oldDir = Join-Path $Work 'oldnames\К1'
 New-Item $oldDir -ItemType Directory -Force | Out-Null
-Get-ChildItem (Join-Path $exported 'К1') -Filter '*.pdf' | Where-Object { $_.Name -notmatch 'загальний' } | ForEach-Object {
+Get-ChildItem (Join-Path $exported 'К1') -Filter '*.pdf' | Where-Object { $_.Name -match 'лист|специфікація' } | ForEach-Object {
     $n = $_.Name -replace ' лист 0(\d)', ' лист $1' -replace 'специфікація 0(\d)', 'специфікація лист $1'
     Copy-Item $_.FullName (Join-Path $oldDir $n)
 }
@@ -169,7 +174,7 @@ $null = $m2.Handle
 if (-not $m2.WaitForExit(120000)) { $m2.Kill(); $script:failures += 'merge.exe (old names) timed out' }
 $oldNow = @(Get-ChildItem $oldDir | Where-Object { $_.Name -cmatch 'лист \d[ .]|специфікація лист' })
 Check ($oldNow.Count -eq 0 -and (Test-Path (Join-Path $oldDir 'К1 лист 01.pdf')) -and (Test-Path (Join-Path $oldDir 'К1 специфікація 01.pdf'))) "merge.exe renamed the $oldCount PDFs under earlier names to the new ones"
-Check ((Test-Path (Join-Path $oldDir 'К1 загальний.pdf')) -and (Test-Path (Join-Path $oldDir 'К1 загальний друк.pdf'))) 'and built загальний and загальний друк from them'
+Check ((Test-Path (Join-Path $oldDir 'К1.pdf')) -and (Test-Path (Join-Path $oldDir 'К1 друк.pdf'))) 'and built К1.pdf and К1 друк.pdf from them'
 
 # PDFALL on the sample again, with the window that picks марки replaced by a stand-in that ticks
 # 1П and К1: only those are plotted, and the PDFs and folders of the others are left alone. Then
@@ -185,6 +190,7 @@ $pickScr = @"
 (setq *pdfall-home* "$($Contents -replace '\\', '\\')")
 (load "$c/pdfall.lsp")
 (foreach s *pa-setting-defaults* (pa:set-setting (car s) (cdr s)))
+(pa:set-setting "Print" "1")
 (setq *pdfall-merge* nil)
 (princ (strcat "\nLINE=" (pa:marka-line "К1" (car (pa:read-drawing)))))
 (setq k1 (vl-some '(lambda (r) (if (= (pa:get 'marka r) "К1") r)) (car (pa:read-drawing)))
@@ -192,7 +198,7 @@ $pickScr = @"
 (princ (strcat "\nMARKA-AT=" (vl-princ-to-string (list (pdfall:marka-at k1-mid) (pdfall:marka-at '(-1000000.0 -1000000.0))
                                                         (pdfall:marka-at (list (pa:get 'll k1) '(-1000000.0 -1000000.0 0.0)))))))
 (princ (strcat "\nFRAME-AT=" (vl-princ-to-string (list (equal (pdfall:frame-at k1-mid) (pa:get 'frame k1)) (pdfall:frame-at '(-1000000.0 -1000000.0)))) "|"))
-(princ (strcat "\nMERGE-ARGS=" (pa:merge-args "D:\\x" '("1П" "К1") nil "D:\\x\\1П") "|" (pa:merge-args "D:\\x" nil T nil) "|"))
+(princ (strcat "\nMERGE-ARGS=" (pa:merge-args "D:\\x" '("1П" "К1_123.4.567.890") nil nil '("D:\\x\\К1") "D:\\x\\1П") "|" (pa:merge-args "D:\\x" '("1П") T T nil nil) "|"))
 (defun pa:pick-dialog (markas records) (setq asked markas) '("1П" "К1"))
 PDFALL
 (princ (strcat "\nASKED=" (vl-princ-to-string asked)))
@@ -216,13 +222,13 @@ Check (($pickDirs -join ',') -eq ((@('1П', '1ЧП', 'К1') | Sort-Object) -join
 Check ($pickedLog -match "PDFALL: $($pickPdfs.Count) PDF у" -and $pickPdfs.Count -gt 0) "PDFALL reports the $($pickPdfs.Count) PDFs of the picked марки"
 Check ((Get-Item (Join-Path $pickOut '1ЧП\1ЧП лист 01.pdf')).Length -lt 100 -and $pickedLog -notmatch '1ЧП'' — не марка') 'an unpicked марка keeps its old PDFs, without a warning about its folder'
 Check ($cancelLog -match 'PDFALL: скасовано, нічого не надруковано') 'Cancel in the window plots nothing'
-Check ($klog -match [regex]::Escape('MERGE-ARGS="D:\x" --only "1П" --only "К1" --open "D:\x\1П"|"D:\x" --force|')) 'PDFALL asks merge.exe for only the марки picked, and for all of them otherwise'
+Check ($klog -match [regex]::Escape('MERGE-ARGS="D:\x" --only "1П" --only "К1_123.4.567.890" --tidy --old "D:\x\К1" --open "D:\x\1П"|"D:\x" --only "1П" --force|')) 'PDFALL asks merge.exe for only the марки plotted, and to delete the sheets'' PDFs unless they are to be kept'
 $m5 = Start-Process (Join-Path $Contents 'merge.exe') -ArgumentList "`"$pickOut`" --only 1П" -RedirectStandardInput $answers `
     -RedirectStandardOutput (Join-Path $Work 'merge-pick.txt') -PassThru -NoNewWindow
 $null = $m5.Handle
 if (-not $m5.WaitForExit(120000)) { $m5.Kill(); $script:failures += 'merge.exe (picked) timed out' }
-$pickMerged = @(Get-ChildItem $pickOut -Recurse -Filter '*загальний*.pdf' | ForEach-Object { $_.Name } | Sort-Object)
-Check (($pickMerged -join ',') -eq '1П загальний друк.pdf,1П загальний.pdf' -or ($pickMerged -join ',') -eq '1П загальний.pdf,1П загальний друк.pdf') "merge.exe --only 1П builds the combined files of 1П alone (found: $($pickMerged -join ', '))"
+$pickMerged = @(Get-Combined $pickOut | ForEach-Object { $_.Name } | Sort-Object)
+Check (($pickMerged -join ',') -eq '1П друк.pdf,1П.pdf' -or ($pickMerged -join ',') -eq '1П.pdf,1П друк.pdf') "merge.exe --only 1П builds the combined files of 1П alone (found: $($pickMerged -join ', '))"
 }
 
 # Old project drawings (examples\old\*.dwg, real drawings kept out of git): the марка alone in the
@@ -243,6 +249,7 @@ foreach ($dwg in $oldDwgs) {
 (setq *pdfall-home* "$($Contents -replace '\\', '\\')")
 (load "$c/pdfall.lsp")
 (foreach s *pa-setting-defaults* (pa:set-setting (car s) (cdr s)))
+(pa:set-setting "Print" "1")
 (setq *pdfall-merge* nil)
 (defun show (tag / d)
   (setq d (pa:read-drawing))
@@ -287,8 +294,8 @@ if ($oldDwgs.Count) {
     $null = $m3.Handle
     if (-not $m3.WaitForExit(120000)) { $m3.Kill(); $script:failures += 'merge.exe (old drawings) timed out' }
     $mlog = Get-Content $mergeOld -Raw -Encoding UTF8
-    $oldMerged = @(Get-ChildItem (Join-Path $Work 'old') -Recurse -Filter '*загальний*.pdf')
-    Check ($oldMerged.Count -eq 2 * $oldDwgs.Count) "merge.exe builds загальний and загальний друк for each old drawing (found $($oldMerged.Count))"
+    $oldMerged = Get-Combined (Join-Path $Work 'old')
+    Check ($oldMerged.Count -eq 2 * $oldDwgs.Count) "merge.exe builds both combined PDFs for each old drawing (found $($oldMerged.Count))"
     Check ($mlog -notmatch 'Не вдалося звірити|НЕ збігається') 'merge.exe reads the марка and Аркуш of the old title blocks back from the PDFs'
 
     # A paper size AutoCAD doesn't know, as a Russian AutoCAD didn't know the English names: PDFALL
@@ -304,6 +311,7 @@ if ($oldDwgs.Count) {
 (setq *pdfall-home* "$($Contents -replace '\\', '\\')")
 (load "$c/pdfall.lsp")
 (foreach s *pa-setting-defaults* (pa:set-setting (car s) (cdr s)))
+(pa:set-setting "Print" "1")
 (setq *pdfall-merge* nil *pdfall-paper* "No such paper")
 PDFNUM
 PDFALL
@@ -332,6 +340,7 @@ $pasteScr = @"
 (setq *pdfall-home* "$($pasteHome -replace '\\', '\\')")
 (load "$ph/pdfall.lsp")
 (foreach s *pa-setting-defaults* (pa:set-setting (car s) (cdr s)))
+(pa:set-setting "Print" "1")
 (setq *pdfall-merge* nil)
 (defun tpaste (cmd marka n file / kind)
   (setq placed 0 undo-open nil kind (cond ((wcmatch file "*list*") "list") ((wcmatch file "*spec*") "spec") ("text")))
@@ -549,6 +558,7 @@ $formsScr = @"
 (setq *pdfall-home* "$($Contents -replace '\\', '\\')")
 (load "$fh/pdfall.lsp")
 (foreach s *pa-setting-defaults* (pa:set-setting (car s) (cdr s)))
+(pa:set-setting "Print" "1")
 (setq *pdfall-merge* nil)
 (defun tone (marka file / kind)
   (setq placed 0 undo-open nil kind (cond ((wcmatch file "*list*") "list") ((wcmatch file "*spec*") "spec") ("text")))
@@ -639,10 +649,101 @@ $m4 = Start-Process (Join-Path $Contents 'merge.exe') -ArgumentList "`"$(Join-Pa
 $null = $m4.Handle
 if (-not $m4.WaitForExit(120000)) { $m4.Kill(); $script:failures += 'merge.exe (every template) timed out' }
 $fmlog = Get-Content $mergeForms -Raw -Encoding UTF8
-$formMerged = @(Get-ChildItem (Join-Path $formsDir 'exported files') -Recurse -Filter '*загальний*.pdf')
+$formMerged = Get-Combined (Join-Path $formsDir 'exported files')
 Check ($formMerged.Count -eq 6 -and $fmlog -notmatch 'Не вдалося звірити|НЕ збігається|Нерозпізнані|--force') "merge.exe reads every марка, Аркуш and текстовий документ back and builds 6 combined files (found $($formMerged.Count))"
 $n1 = @($expected | Where-Object { $_.Marka -eq '1ЧП' }).Count
-Check ($fmlog -match "1ЧП загальний\.pdf: файлів $n1, сторінок $n1") "1ЧП загальний holds its $n1 листи and текстові документи"
+Check ($fmlog -match "1ЧП\.pdf: файлів $n1, сторінок $n1") "1ЧП.pdf holds its $n1 листи and текстові документи"
+
+# Рамки with a десятковий номер, over the name on a лист and after it on a later page, as colleagues
+# write it; the settings are the installed ones: one PDF in colour per марка. The numbers are made up.
+Write-Host 'Десяткові номери and one PDF per марка...'
+$decDir = Join-Path $Work 'decimal'
+$decOut = Join-Path $decDir 'exported files'
+New-Item (Join-Path $decDir 'Plotters') -ItemType Directory -Force | Out-Null
+foreach ($d in 'М7_Б2-XP9', 'Лорем') { New-Item (Join-Path $decOut $d) -ItemType Directory -Force | Out-Null }
+foreach ($n in 'М7_Б2-XP9\М7_Б2-XP9 загальний.pdf', 'М7_Б2-XP9\М7_Б2-XP9 лист 01.pdf', 'М7_Б2-XP9\М7_Б2-XP9.pdf', 'Лорем\Лорем лист 01.pdf', 'Лорем\нотатки.txt') { Set-Content (Join-Path $decOut $n) 'old' }
+$decScr = @"
+(setvar "SECURELOAD" 0)
+(setenv "PrinterConfigDir" "$((Join-Path $decDir 'Plotters') -replace '\\', '\\')")
+(setq *pdfall-home* "$($Contents -replace '\\', '\\')")
+(load "$c/pdfall.lsp")
+(foreach s *pa-setting-defaults* (pa:set-setting (car s) (cdr s)))
+(setq *pdfall-merge* nil)
+(defun tone (marka file / kind)
+  (setq placed 0 undo-open nil kind (cond ((wcmatch file "*list*") "list") ("spec")))
+  (pa:paste-start)
+  (vl-catch-all-apply '(lambda () (pa:paste-run "T" marka kind '(lambda (i) (if (< i 1) (cons file "t") (exit))))))
+  (pa:paste-cleanup))
+(defun put (x y s) (entmake (list '(0 . "TEXT") '(8 . "0") (list 10 x y 0.0) '(40 . 3.5) (cons 1 s))))
+(defun after-name (marka s / d)
+  ;; writes s after the марка in the name cell of its специфікація, in the same text
+  (foreach r (car (pa:read-drawing))
+    (if (and (= (pa:get 'marka r) marka) (= (pa:get 'kind r) "spec"))
+      (foreach z (pa:get 'zone r)
+        (if (and (nth 4 z) (vl-string-search marka (cadddr z)))
+          (progn (setq d (entget (nth 4 z))) (entmod (subst (cons 1 (strcat (cdr (assoc 1 d)) "  " s)) (assoc 1 d) d))))))))
+(tone "М7/Б2-XP9" "PDFALL_list_spdbv_A3l.dwg")
+0,0
+(tone "М7/Б2-XP9" "PDFALL_spec2.dwg")
+500,0
+(tone "Лорем" "PDFALL_list_spdbv_A3l.dwg")
+1000,0
+(tone "Лорем" "PDFALL_spec2.dwg")
+1500,0
+(tone "К5" "PDFALL_list_spdbv_A3l.dwg")
+2000,0
+(put 340.0 50.0 "123.4.567.890")
+(after-name "М7/Б2-XP9" "123.4.567.890")
+(put 1340.0 50.0 "АБВГ.123456.789СБ")
+(after-name "Лорем" "АБВГ.123456.789")
+(princ (strcat "\nDECIMALS=" (vl-princ-to-string (mapcar 'pa:decimal '("123.4.567.890" "АБВГ.123456.789СБ" "V.1.2" "22.12.26" "22.12.2026" "1ЧП" "1..234")))))
+PDFNUM
+(foreach r (car (pa:read-drawing))
+  (princ (strcat "\nREAD " (pa:get 'marka r) " " (pa:get 'kind r) " " (vl-princ-to-string (pa:get 'decimal r)) " |")))
+(command "_.SAVEAS" "2018" "$($decDir -replace '\\', '/')/decimal.dwg")
+PDFALL
+(princ "\nSECOND-LIST")
+;; a лист without the number is a warning; one with another number is an error
+(tone "К5" "PDFALL_list_spdbv_A3l.dwg")
+2500,0
+(tone "К5" "PDFALL_list_spdbv_A3l.dwg")
+3000,0
+(put 2340.0 50.0 "555.1.222.333")
+(put 3340.0 50.0 "555.1.222.334")
+(foreach r (car (pa:read-drawing))
+  (if (= (pa:get 'marka r) "К5") (foreach c (pa:get 'counters r) (if (cadddr c) (entdel (nth 4 (cadddr c)))))))
+PDFNUM
+PDFALL
+Ні
+(princ "\nEND-OF-TEST")
+QUIT
+Y
+"@
+$declog = Invoke-Acad 'decimal' $decScr $null
+$dec1, $dec2 = $declog -split 'SECOND-LIST', 2
+Check ($declog -match 'END-OF-TEST' -and $declog -notmatch 'Unknown command|Помилка') 'the десятковий номер script ran to the end'
+Check ($declog -match 'DECIMALS=\(123\.4\.567\.890 АБВГ\.123456\.789 nil nil nil nil nil\)') 'a десятковий номер is told from a version, a date and a марка, without its document code'
+Check ($dec1 -match 'READ М7/Б2-XP9 list 123\.4\.567\.890 \|' -and $dec1 -match 'READ М7/Б2-XP9 spec 123\.4\.567\.890 \|' -and
+       $dec1 -match 'READ Лорем list АБВГ\.123456\.789 \|' -and $dec1 -match 'READ Лорем spec АБВГ\.123456\.789 \|' -and $dec1 -match 'READ К5 list nil \|') 'it is read over the name and after it, and never taken for part of the марка'
+$decNames = 'М7_Б2-XP9_123.4.567.890', 'Лорем_АБВГ.123456.789', 'К5'
+$want = @("$($decNames[0])\$($decNames[0]) лист 01.pdf", "$($decNames[0])\$($decNames[0]) специфікація 01.pdf", "$($decNames[1])\$($decNames[1]) лист 01.pdf",
+          "$($decNames[1])\$($decNames[1]) специфікація 01.pdf", 'К5\К5 лист 01.pdf') | Sort-Object
+$got = @(Get-ChildItem $decOut -Recurse -Filter '*.pdf' | ForEach-Object { $_.FullName.Substring((Resolve-Path $decOut).Path.Length + 1) } | Sort-Object)
+Check (($got -join '|') -eq ($want -join '|')) "each аркуш is plotted once, in colour, in the folder named after the марка and its number, and the PDFs under the old name are gone ($($got -join ', '))"
+Check ($dec1 -notmatch 'шару заливки' -and $dec1 -notmatch 'не марка цього креслення') 'nothing is asked about шари заливки, nor said about the old folders'
+Check ($dec2 -match 'К5: десятковий номер 555\.1\.222\.334, а на першому аркуші марки 555\.1\.222\.333' -and ([regex]::Matches($dec2, 'PDFALL: \d+ PDF у')).Count -eq 0) 'another десятковий номер on a лист of the same марка stops PDFALL'
+Check ($dec2 -match 'К5: десятковий номер 555\.1\.222\.333 написано не всюди, аркушів без нього: 1') 'a лист without the number is a warning'
+$decArgs = "`"$decOut`" --only `"$($decNames[0])`" --only `"$($decNames[1])`" --tidy --old `"$(Join-Path $decOut 'М7_Б2-XP9')`" --old `"$(Join-Path $decOut 'Лорем')`""
+$m6 = Start-Process (Join-Path $Contents 'merge.exe') -ArgumentList $decArgs -RedirectStandardInput $answers `
+    -RedirectStandardOutput (Join-Path $Work 'merge-decimal.txt') -PassThru -NoNewWindow
+$null = $m6.Handle
+if (-not $m6.WaitForExit(120000)) { $m6.Kill(); $script:failures += 'merge.exe (decimal) timed out' }
+$decMerge = Get-Content (Join-Path $Work 'merge-decimal.txt') -Raw -Encoding UTF8
+$left = @(Get-ChildItem $decOut -Recurse -File | ForEach-Object { $_.FullName.Substring((Resolve-Path $decOut).Path.Length + 1) } | Sort-Object)
+$want = @("$($decNames[0])\$($decNames[0]).pdf", "$($decNames[1])\$($decNames[1]).pdf", 'К5\К5 лист 01.pdf', 'Лорем\нотатки.txt') | Sort-Object
+Check (($left -join '|') -eq ($want -join '|') -and $decMerge -notmatch 'НЕ збігається') "merge.exe leaves one PDF per марка, and only the folders it was told ($($left -join ', '))"
+Check ($decMerge -match "$([regex]::Escape($decNames[0]))\.pdf: файлів 2, сторінок 2") 'the PDF holds the лист and the специфікація'
+Check (-not (Test-Path (Join-Path $decOut 'М7_Б2-XP9')) -and (Test-Path (Join-Path $decOut 'Лорем\нотатки.txt'))) 'the folder under the old name is removed when empty, and kept with the user''s own file in it'
 
 # The шари заливки chosen in the settings: in any case, an xref's layer by its own name (forms.dwg,
 # saved above with a layer Цвет, attached as an xref), and switched off for the листи без заливки.

@@ -26,6 +26,8 @@
 ;;;   Line2Text   the custom second line
 ;;;   FillLayers  the names of the шари заливки, separated by ; (a layer name can't hold one);
 ;;;               *pdfall-fill-layers* until the user chooses
+;;;   Sheets      1 to keep the PDF of every аркуш next to the combined one (docs/adr/0014)
+;;;   Print       1 to also make the combined PDF without fills, for printing
 ;;;   Debug       1 while PDFDEBUG has the debug log on (common\lsp\12-log.lsp)
 ;;; A document is list_<standard> or text_<standard>.
 
@@ -35,7 +37,7 @@
 (setq *pa-setting-defaults*
   (append
     '(("Paste" . "list_spdbv_A3l") ("Marka" . "") ("Prefix" . "std") ("PrefixText" . "")
-      ("Line2" . "std") ("Line2Text" . "") ("Debug" . "0"))
+      ("Line2" . "std") ("Line2Text" . "") ("Sheets" . "0") ("Print" . "0") ("Debug" . "0"))
     (list (cons "FillLayers" (pa:join-names *pdfall-fill-layers*)))))
 
 (setq *pa-log-on* (= (pa:setting "Debug") "1"))
