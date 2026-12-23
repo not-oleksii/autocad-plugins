@@ -1,5 +1,7 @@
 # One pattern for the names of the exported PDFs
 
+The names of the combined PDFs were changed, and the десятковий номер added to every name, by [ADR 0014](0014-one-pdf-named-after-the-decimal-number.md).
+
 Every PDF PDFALL and merge.exe write is named `<марка> <вид> <NN>[ <варіант>].pdf`:
 
 - `<марка>` exactly as typed in the title block;

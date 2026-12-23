@@ -438,8 +438,22 @@
 
 (defun pa:name-words (z)
   ;; The words of the first line of the zone entry z, as (for-comparing as-typed glued), see
-  ;; pa:unglue.
-  (pa:unglue (pa:first-line-words (caddr z)) (pa:first-line-words (cadddr z))))
+  ;; pa:unglue; without the десятковий номер, which a later page has after the марка.
+  (pa:unglue (vl-remove-if 'pa:decimal (pa:first-line-words (caddr z)))
+             (vl-remove-if 'pa:decimal (pa:first-line-words (cadddr z)))))
+
+(defun pa:zone-decimal (zone kind counters / w best)
+  ;; The десятковий номер of a title block as typed, or nil (docs/adr/0014). It is in the cell over
+  ;; the name cell, or in the name cell after the марка, as on a later page of a специфікація. The
+  ;; organisation cell and the changes table are left out.
+  (foreach z zone
+    (if (and (< -125.0 (car z) -5.0)
+             (or (> (cadr z) 20.0)
+                 (and (/= kind "list") (or (< (car z) -50.0) (assoc 'corner counters))))
+             (setq w (vl-some 'pa:decimal (pa:words (cadddr z))))
+             (or (null best) (> (cadr z) (car best))))
+      (setq best (list (cadr z) w))))
+  (cadr best))
 
 (defun pa:drop-prefix (cw tw / p)
   ;; The words cw and tw without the prefix they start with, as (cw tw). A line that is only the
@@ -484,7 +498,7 @@
   (if (null names)
     (progn
       (foreach z zone
-        (setq w (pa:first-line-words (caddr z)))
+        (setq w (car (pa:name-words z)))
         (if (and (pa:name-cell-p z kind) w (not (member (car w) (pa:label "not-names")))
                  (or (null top) (> (cadr z) (cadr top))))
           (setq top z)))
@@ -559,6 +573,7 @@
                   (cons 'size (pa:size-of (- (caddr f) (car f)) (- (cadddr f) (cadr f))))
                   ;; the марка exactly as typed: it may mix Latin and Cyrillic letters, like X1A1Р
                   (cons 'marka (cadar names))
+                  (cons 'decimal (pa:zone-decimal zone kind counters))
                   (cons 'sheet (cadr title))
                   (cons 'total (caddr title))
                   (cons 'zone zone)
@@ -570,7 +585,7 @@
     (if (pa:log-on-p)
       (progn
         (pa:log-zone f zone kind)
-        (pa:log (list "  size" (pa:get 'size r) "marka" (pa:get 'marka r) "candidates" (mapcar 'cadr names)
+        (pa:log (list "  size" (pa:get 'size r) "marka" (pa:get 'marka r) "decimal" (pa:get 'decimal r) "candidates" (mapcar 'cadr names)
                       "sheet" (pa:get 'sheet r) "total" (pa:get 'total r)
                       "counters" (mapcar '(lambda (c) (list (car c) (cadddr (cadr c)) (caddr c))) counters)))))
     (cond

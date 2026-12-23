@@ -1,4 +1,4 @@
-"""Merge per-sheet AutoCAD PDF plots into one загальний and one загальний друк per марка.
+"""Merge per-sheet AutoCAD PDF plots into one PDF per марка, and one without fills for printing.
 
 Usage:
     py -3 merge_blueprints.py [FOLDER ...]
@@ -43,6 +43,8 @@ def file_word(key):
     return TEXTS["files"][key]
 
 
+PRINT = file_word("print")
+# What versions before 2.0.0 called the combined PDFs; replaced by the new ones.
 GENERAL = file_word("general")
 GENERAL_PRINT = file_word("general-print")
 
@@ -76,6 +78,10 @@ NAME_CELL_RIGHT_LATER = 15 * MM
 NAME_CELL_TOP = 45 * MM
 
 
+# Written into every combined PDF, so it is never taken for a sheet.
+CREATOR = "PDFALL"
+
+
 @dataclass
 class TitleBlock:
     """What the sheet's title block prints; None where the field is empty or unreadable."""
@@ -99,9 +105,16 @@ class Part:
     canonical: str  # the file name this part should have
     text: str = ""
     pages: int = 0
+    replaced_by: str = ""  # for an "output" under an earlier name: the name it has now
     title: TitleBlock = field(default_factory=TitleBlock)
     mismatches: list = field(default_factory=list)  # where the title block contradicts the name
     unverified: list = field(default_factory=list)  # title-block fields that could not be read
+
+    @property
+    def code(self):
+        """The марка itself: part.marka may end with the десятковий номер (1ЧП_123.4.567.890)."""
+        head, _, last = self.marka.rpartition("_")
+        return head if head and is_decimal(last) else self.marka
 
     @property
     def mtime(self):
@@ -112,6 +125,26 @@ def looks(text):
     """The text with Latin lookalike letters made Cyrillic, for comparing how text looks. A / is
     compared as _: PDFALL writes the марка 1/2П as 1_2П in file names."""
     return text.translate(LOOKALIKES).replace("/", "_").upper()
+
+
+def is_decimal(word):
+    """Whether word is a десятковий номер (123.4.567.890, АБВГ.123456.789СБ), as the LISP's
+    pa:decimal: three groups or more, one with three digits or more, and not a date."""
+    word = re.sub(r"[^\W\d_]+$", "", word)
+    groups = word.split(".")
+    return (len(groups) > 2 and word[-1:].isdigit()
+            and all(re.fullmatch(r"(?:[^\W_]|-)+", g) for g in groups)
+            and any(sum(c.isdigit() for c in g) > 2 for g in groups)
+            and not re.fullmatch(r"\d\d\.\d\d\.(\d\d|\d{4})", word))
+
+
+def is_combined(path):
+    """Whether this program made the PDF: "1ЧП.pdf" may also be a лист 1 somebody plotted by hand."""
+    try:
+        info = PdfReader(path).metadata
+        return bool(info) and info.creator == CREATOR
+    except Exception:
+        return False
 
 
 def unglue(words):
@@ -156,9 +189,11 @@ def parse(path):
     marka = words[0]
     rest = [w.lower() for w in words[1:]]
 
-    for title in (GENERAL, GENERAL_PRINT):
+    for title, now in ((PRINT, f"{marka} {PRINT}.pdf"), (GENERAL, f"{marka}.pdf"), (GENERAL_PRINT, f"{marka} {PRINT}.pdf")):
         if rest == title.lower().split():
-            return Part(path, marka, "output", 0, True, f"{marka} {title}.pdf")
+            return Part(path, marka, "output", 0, True, path.name, replaced_by="" if title == PRINT else now)
+    if rest == [] and is_combined(path):
+        return Part(path, marka, "output", 0, True, path.name)
 
     kind = "filled"
     if rest[:len(TEXT.split())] == TEXT.split():
@@ -305,7 +340,9 @@ def read_title_block(items, page_width=None, pieces=None):
     right = NAME_CELL_RIGHT_LATER if later else NAME_CELL_RIGHT
     title.name = (read_name(pieces, page_width, raw=True, right=right) if pieces is not None
                   else read_name(items, page_width, right=right))
-    title.name = [unglue(line)[0] for line in title.name]
+    # a later page has the десятковий номер after the марка
+    title.name = [[w for w in unglue(line)[0] if not is_decimal(w)] for line in title.name]
+    title.name = [line for line in title.name if line]
     title.marka = name_marka([w for line in title.name for w in line])
     return title
 
@@ -332,8 +369,8 @@ def load(part):
     part.title = title = read_title_block(items, float(pages[0].mediabox.width), pieces)
     # An old name cell prints only the марка ("M1"). Any title-block text could be only a марка, so
     # such a text confirms the file's марка but never contradicts it.
-    if title.marka is None and any(looks(t) == looks(part.marka) for t in title.alone):
-        title.marka = part.marka
+    if title.marka is None and any(looks(t) == looks(part.code) for t in title.alone):
+        title.marka = part.code
     # A марка without a digit ("Лорем", "Пульт Лорем") is the name's first line without its prefix, or
     # a word of a later line when a long prefix wrapped it there. The prefix may be one set in PDFALL's
     # settings ("Кабель живлення Лорем"), which this can't know, so a first line that ends with the
@@ -343,14 +380,14 @@ def load(part):
     ends = ["_".join(title.name[0][i:]) for i in range(len(title.name[0]))] if title.name else []
     later = [w for line in title.name[1:] for w in line]
     if title.marka is None and words and words[0] not in LABELS:
-        if any(looks(m) == looks(part.marka) for m in [first or ""] + ends + later):
-            title.marka = part.marka
+        if any(looks(m) == looks(part.code) for m in [first or ""] + ends + later):
+            title.marka = part.code
         else:
             title.marka = first
 
     if title.marka is None:
         part.unverified.append(msg("merge.field-marka"))
-    elif looks(title.marka) != looks(part.marka):
+    elif looks(title.marka) != looks(part.code):
         part.mismatches.append(msg("merge.title-marka", marka=title.marka))
     if title.sheet is None:
         part.unverified.append(msg("merge.field-sheet"))
@@ -402,10 +439,14 @@ def ask_yes(question):
     return answer.strip().lower() in ("y", "yes", yes.lower()[:1], yes.lower())
 
 
-def merge(sources, target):
+def merge(sources, target, expected):
+    """Write sources into target and return its page count; nothing is written when that isn't expected."""
     writer = PdfWriter()
     for source in sources:
         writer.append(PdfReader(source))
+    if len(writer.pages) != expected:
+        return len(writer.pages)
+    writer.add_metadata({"/Creator": CREATOR})
     tmp = target.with_name(target.name + ".tmp")
     with open(tmp, "wb") as f:
         writer.write(f)
@@ -425,39 +466,62 @@ def warn_duplicate_plots(marka, parts, warnings):
             warnings.append(msg("merge.same-content", marka=marka, name=part.path.name, first=first.path.name))
 
 
-def build(folder, marka, sheets, specs, texts, sheet_kind, title, force, dry_run, report, warnings):
-    """Merge the given sheet kind, then the specs and the text documents, into '<марка> <title>.pdf'.
+def build(folder, marka, sheets, specs, texts, sheet_kind, force, dry_run, report, warnings):
+    """Merge the given sheet kind, then the specs and the text documents, into '<марка>.pdf', or into
+    '<марка> друк.pdf' for the листи without fills.
 
     Skipped when a sheet is missing, or when a title block contradicts its file name and
     the user did not force the build. With dry_run, only reports what it would write.
+    Returns the name of the file it wrote, None when there was nothing to build, False when it failed.
     """
+    # Without a single лист без заливки, nobody asked for the PDF for printing.
+    if sheet_kind == "unfilled" and not any("unfilled" in by_kind for by_kind in sheets.values()):
+        return None
+    target = folder / (f"{marka} {PRINT}.pdf" if sheet_kind == "unfilled" else f"{marka}.pdf")
     missing = [n for n, by_kind in sorted(sheets.items()) if sheet_kind not in by_kind]
     if missing:
         variant = msg("merge.variant-unfilled") if sheet_kind == "unfilled" else msg("merge.variant-filled")
         listed = ", ".join(msg("merge.sheet-n", n=n) for n in missing)
-        warnings.append(msg("merge.missing-variant", marka=marka, title=title, variant=variant, sheets=listed))
-        return
+        warnings.append(msg("merge.missing-variant", marka=marka, title=target.name, variant=variant, sheets=listed))
+        return False
     sources = [sheets[n][sheet_kind] for n in sorted(sheets)]
     sources += [specs[n] for n in sorted(specs)]
     sources += [texts[n] for n in sorted(texts)]
     if not sources:
-        return
-    target = folder / f"{marka} {title}.pdf"
+        return None
+    taken = next((p for p in sources if p.path.name.lower() == target.name.lower()), None)
+    if taken:
+        warnings.append(msg("merge.name-taken", marka=marka, name=target.name, canonical=taken.canonical))
+        return False
+    expected = sum(p.pages for p in sources)
     wrong = ", ".join(f"'{p.path.name}'" for p in sources if p.mismatches)
     if wrong and not force:
         warnings.append(msg("merge.mismatch-skipped", marka=marka, name=target.name, files=wrong))
-        return
+        return False
     if dry_run:
-        report.append(msg("merge.summary", name=target.name, files=len(sources), pages=sum(p.pages for p in sources)))
-        return
+        report.append(msg("merge.summary", name=target.name, files=len(sources), pages=expected))
+        return None
     if wrong:
         warnings.append(msg("merge.mismatch-forced", marka=marka, name=target.name, files=wrong))
     try:
-        pages = merge([p.path for p in sources], target)
+        pages = merge([p.path for p in sources], target, expected)
     except PermissionError:
         warnings.append(msg("merge.cannot-write", marka=marka, name=target.name))
-        return
+        return False
+    if pages != expected:
+        warnings.append(msg("merge.pages-differ", marka=marka, name=target.name, pages=pages, expected=expected))
+        return False
     report.append(msg("merge.summary", name=target.name, files=len(sources), pages=pages))
+    return target.name
+
+
+def delete(marka, paths, warnings):
+    """Delete paths, warning about any that is open in another program."""
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            warnings.append(msg("merge.cannot-delete", marka=marka, name=path.name))
 
 
 @dataclass
@@ -546,7 +610,7 @@ def warn_sheet_count(marka, parts, label, numbers, warnings):
         warnings.append(msg("merge.total-more", marka=marka, total=max(totals), label=label, found=found))
 
 
-def process(entry, root, force, dry_run):
+def process(entry, root, force, dry_run, tidy=False):
     folder, warnings = entry.path, entry.warnings
     print(f"\n=== {folder.relative_to(root.parent)}")
 
@@ -579,8 +643,15 @@ def process(entry, root, force, dry_run):
         warn_sheet_count(marka, list(specs.values()), SPEC, sorted(specs), warnings)
         warn_sheet_count(marka, list(texts.values()), TEXT, sorted(texts), warnings)
         warn_duplicate_plots(marka, by_marka[marka], warnings)
-        for kind, title in (("filled", GENERAL), ("unfilled", GENERAL_PRINT)):
-            build(folder, marka, sheets, specs, texts, kind, title, force, dry_run, report, warnings)
+        built = [build(folder, marka, sheets, specs, texts, kind, force, dry_run, report, warnings)
+                 for kind in ("filled", "unfilled")]
+        # The same document under the name of an earlier version is out of date now.
+        delete(marka, [o.path for o in entry.outputs if o.marka == marka and o.replaced_by in built], warnings)
+        if tidy and not dry_run:
+            if False in built or not built[0]:
+                warnings.append(msg("merge.sheets-left", marka=marka))
+            else:
+                delete(marka, [p.path for p in by_marka[marka]], warnings)
 
     print("\n" + (msg("merge.will-build") if dry_run else msg("merge.built")))
     for line in report or [msg("merge.nothing")]:
@@ -607,23 +678,29 @@ def home_folder():
 
 
 def parse_args(args, check=False):
-    """(check, forced, folder to open, марки, roots) from the command line:
-    merge.exe [--check] [--force] [--open <folder>] [--only <марка> ...] [<folder> ...]
-    --only, given once per марка, merges only the folders of those марки: PDFALL plotted only them."""
-    forced, shown, only, roots = False, None, [], []
+    """(check, forced, tidy, folder to open, folder names, old folders, roots) from the command line:
+    merge.exe [--check] [--force] [--tidy] [--open <folder>] [--only <name> ...] [--old <folder> ...] [<folder> ...]
+    --only, given once per марка, merges only the folders with those names: PDFALL plotted only them.
+    --tidy deletes the PDF of every аркуш once it is in the combined one.
+    --old, given once per folder that a марка had under an earlier name, removes it if it is empty."""
+    forced, tidy, shown, only, old, roots = False, False, None, [], [], []
     rest = iter(args)
     for arg in rest:
         if arg == "--check":
             check = True
         elif arg == "--force":
             forced = True
+        elif arg == "--tidy":
+            tidy = True
+        elif arg == "--old":
+            old.append(next(rest, ""))
         elif arg == "--open":
             shown = next(rest, None)
         elif arg == "--only":
-            only.append(next(rest, ""))
+            only.append(next(rest, "").casefold())
         else:
             roots.append(Path(arg).resolve())
-    return check, forced, shown, only, roots or [home_folder()]
+    return check, forced, tidy, shown, only, old, roots or [home_folder()]
 
 
 def main(check=False):
@@ -633,7 +710,7 @@ def main(check=False):
     # AutoCAD's PDFs trip harmless pypdf parser warnings on every file.
     logging.getLogger("pypdf").setLevel(logging.ERROR)
     args = sys.argv[1:]
-    check, forced, shown, only, roots = parse_args(args, check)
+    check, forced, tidy, shown, only, old, roots = parse_args(args, check)
     if check:
         print(msg("merge.check-only"))
     for root in roots:
@@ -641,14 +718,20 @@ def main(check=False):
             print(f"\n=== {root}\n  ! " + msg("merge.not-a-folder"))
             continue
         print(msg("merge.scanning", folder=root))
-        folders = [f for f in map(scan, walk(root)) if f and (not only or f.path.name in only)]
+        folders = [f for f in map(scan, walk(root)) if f and (not only or f.path.name.casefold() in only)]
         if not folders:
             print("  " + msg("merge.no-sheets"))
             continue
         rename_sloppy(folders, root, check)
         force = confirm_mismatches(folders, root, check, forced)
         for entry in folders:
-            process(entry, root, force, dry_run=check)
+            process(entry, root, force, dry_run=check, tidy=tidy)
+    for folder in old if not check else []:
+        # rmdir removes only an empty folder: anything the user put there keeps it
+        try:
+            os.rmdir(folder)
+        except OSError:
+            pass
     if shown and not check:
         # PDFALL asks for the folder it plotted into, to show it once the combined files are there.
         try:

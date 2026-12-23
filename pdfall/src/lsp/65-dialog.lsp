@@ -1,7 +1,8 @@
 ;;; ---- PDFSETTINGS ------------------------------------------------------------
 ;;; The settings dialog: what the «Лист» button (PDFLIST) pastes (a лист or a текстовий документ),
 ;;; the марка and what goes in the name cell, with a preview of the chosen template and the name
-;;; cell's text (docs/adr/0009), and the шари заливки PDFALL turns off (docs/adr/0011). Its
+;;; cell's text (docs/adr/0009), the шари заливки PDFALL turns off (docs/adr/0011), and which PDFs it
+;;; makes besides the combined one (docs/adr/0014). Its
 ;;; «Вставити» button saves them and pastes at once.
 ;;; Also the window of «Друк у PDF» that asks which марки to plot (docs/adr/0012).
 ;;; Defines c:PDFSETTINGS, and for PDFALL pa:settings-dialog (opened when the drawing has none of
@@ -46,7 +47,11 @@
   "    }"
   "    : column {"
   "      : text { key = \"h_fills\"; width = 38; }"
-  "      : list_box { key = \"fills\"; width = 38; height = 24; multiple_select = true; }"
+  "      : list_box { key = \"fills\"; width = 38; height = 19; multiple_select = true; }"
+  "      spacer;"
+  "      : text { key = \"h_export\"; width = 38; }"
+  "      : toggle { key = \"sheets\"; label = @sheets@; }"
+  "      : toggle { key = \"print\"; label = @print@; }"
   "    }"
   "  }"
   "  : text { key = \"error\"; width = 130; }"
@@ -86,7 +91,7 @@
 ;; settings were saved, 2 when they were saved to paste at once, and nil when there is no dialog.
 (defun pa:settings-dialog (mode / docs doc sizes size want-size orients orient want-orient
                              choices marka prefix prefix-text line2 line2-text result chosen tp
-                             line2-empty fill-names fill-items fill-texts fill-on refresh-sizes refresh
+                             line2-empty fill-names fill-items fill-texts fill-on sheets want-print refresh-sizes refresh
                              draw check d)
   (setq docs (pa:docs)
         choices '("std" "custom" "none")
@@ -99,6 +104,8 @@
         prefix (pa:setting "Prefix") prefix-text (vl-string-trim " " (pa:setting "PrefixText"))
         line2 (pa:setting "Line2") line2-text (vl-string-trim " " (pa:setting "Line2Text"))
         line2-empty (pa:msg "settings.line2-empty" nil)
+        sheets (pa:setting "Sheets")
+        want-print (pa:setting "Print")
         fill-names (pa:fill-names)
         fill-items (pa:fill-choices)
         fill-texts (mapcar 'cadr fill-items)
@@ -149,7 +156,9 @@
 
   (pa:log (list "dialog: settings, mode" mode "| fill layers" fill-names))
   (if (setq d (pa:dlg-open (pa:dcl-lines *pa-dcl* (list (list "title" (pa:msg "settings.title" nil) "PDFALL")
-                                                         (list "paste" (pa:msg "settings.paste" nil) "Paste")))
+                                                         (list "paste" (pa:msg "settings.paste" nil) "Paste")
+                                                         (list "sheets" (pa:msg "settings.sheets" nil) "PDF of every sheet")
+                                                         (list "print" (pa:msg "settings.print" nil) "PDF without fills")))
                            "pdfall_settings"))
     (progn
       (set_tile "dialog" (pa:msg "settings.title" nil))
@@ -162,6 +171,9 @@
       (set_tile "h_line2" (pa:msg "settings.line2" nil))
       (set_tile "h_name" (pa:msg "settings.name" nil))
       (set_tile "h_fills" (pa:msg "settings.fills" nil))
+      (set_tile "h_export" (pa:msg "settings.export" nil))
+      (set_tile "sheets" sheets)
+      (set_tile "print" want-print)
       (pa:dlg-list "doc" (mapcar 'pa:doc-name docs) (pa:dlg-index doc docs))
       (pa:dlg-list "prefix" (list (pa:label "prefix") (pa:msg "settings.custom" nil) (pa:msg "settings.no-prefix" nil))
                    (pa:dlg-index prefix choices))
@@ -183,13 +195,15 @@
       (action_tile "prefix_text" "(setq prefix-text (vl-string-trim \" \" $value)) (draw)")
       (action_tile "line2_text" "(setq line2-text (vl-string-trim \" \" $value)) (draw)")
       (action_tile "fills" "(setq fill-on (pa:check-flip \"fills\" $value fill-texts fill-on))")
+      (action_tile "sheets" "(setq sheets $value)")
+      (action_tile "print" "(setq want-print $value)")
       (action_tile "accept" "(check 1)")
       (action_tile "paste" "(check 2)")
       (setq result (start_dialog)
             fill-names (pa:fill-saved (vl-remove nil (mapcar '(lambda (o on) (if on (car o))) fill-items fill-on))
                                       fill-names))
       (pa:log (list "dialog: closed with" result "| document" (pa:doc-id doc size orient) "| marka" marka
-                    "| prefix" prefix prefix-text "| line2" line2 line2-text "| fill layers" fill-names))
+                    "| prefix" prefix prefix-text "| line2" line2 line2-text "| fill layers" fill-names "| sheets" sheets "| print" want-print))
       (pa:dlg-close d)
       (if (member result '(1 2))
         (progn
@@ -200,6 +214,8 @@
           (pa:set-setting "Line2" line2)
           (pa:set-setting "Line2Text" line2-text)
           (pa:set-fill-names fill-names)
+          (pa:set-setting "Sheets" sheets)
+          (pa:set-setting "Print" want-print)
           result)
         0))))
 
