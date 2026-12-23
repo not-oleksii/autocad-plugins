@@ -22,7 +22,7 @@
 
 (vl-load-com)
 
-(setq *pdfall-version* "1.14.0")
+(setq *pdfall-version* "2.0.0")
 
 ;;; ---- Settings ---------------------------------------------------------------
 
